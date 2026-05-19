@@ -154,6 +154,7 @@
   <div class="footer-bar">
     <button type="button" class="btn btn-primary" id="btnOpen">打开</button>
     <button type="button" class="btn btn-danger" id="btnDelete">删除</button>
+    <button type="button" class="btn btn-default" id="btnExport" title="下载 plans.csv，手动替换 data/plans.csv">导出 CSV</button>
   </div>
 
   <div class="modal-overlay" id="modalNew">
@@ -208,6 +209,11 @@
       "status", "creator", "updated_at", "simu_no", "result_file"
     ];
 
+    const EXPORT_COLUMNS = [
+      ...REQUIRED_COLUMNS,
+      "weather", "event_date", "event_time"
+    ];
+
     const PLAN_TYPE_MAP = {
       event_impact: "事件影响",
       congestion_pricing: "拥堵费仿真"
@@ -244,6 +250,38 @@
     function renderBreadcrumb() {
       document.getElementById("breadcrumb").innerHTML =
         `<span class="current">${escapeHtml(CONFIG.breadcrumbTitle)}</span>`;
+    }
+
+    function csvEscapeCell(val) {
+      const s = String(val == null ? "" : val);
+      if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    }
+
+    function plansToCsv(plans) {
+      const header = EXPORT_COLUMNS.join(",");
+      const rows = plans.map(p =>
+        EXPORT_COLUMNS.map(col => csvEscapeCell(p[col])).join(",")
+      );
+      return [header, ...rows].join("\r\n");
+    }
+
+    function exportPlansCsv() {
+      if (allPlans.length === 0) {
+        showToast("暂无方案可导出");
+        return;
+      }
+      const csv = "\uFEFF" + plansToCsv(allPlans);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "plans.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("已下载 plans.csv，请覆盖项目 data/plans.csv 后刷新页面");
     }
 
     function savePlansToStorage() {
@@ -566,6 +604,7 @@
 
       document.getElementById("btnOpen").addEventListener("click", () => openPlan(getSelectedPlan()));
       document.getElementById("btnDelete").addEventListener("click", () => deletePlan(getSelectedPlan()));
+      document.getElementById("btnExport").addEventListener("click", exportPlansCsv);
       document.getElementById("btnNewPlan").addEventListener("click", openNewPlanModal);
       document.getElementById("btnModalCancel").addEventListener("click", closeNewPlanModal);
       document.getElementById("formNewPlan").addEventListener("submit", (e) => {

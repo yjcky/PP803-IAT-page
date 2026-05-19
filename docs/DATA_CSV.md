@@ -1,0 +1,273 @@
+# CSV 数据规范
+
+本文档定义 **PP803-IAT-page（事故大模型网页示例）** 所需的全部 CSV 文件格式，并与 **交通评估系统 V3** 保持兼容。
+
+> 产品需求详见 [PRD.md](./PRD.md)。
+
+---
+
+## 1. 目录结构
+
+```
+PP803-IAT-page/
+├── data/                          # 生产/演示数据（推荐）
+│   ├── base_link_info.csv
+│   ├── scenarios.csv
+│   ├── plans.csv
+│   ├── link_results_0.csv
+│   ├── link_results_1.csv
+│   └── ...
+└── demo/data/                     # 最小可运行样例（见 demo/data/README.md）
+```
+
+**加载路径约定**：页面内 `fetch('data/xxx.csv')` 或 `fetch('demo/data/xxx.csv')`，由部署时目录决定。
+
+---
+
+## 2. 与交通评估系统 V3 对照
+
+| V3 文件 | 本项目文件 | 兼容性 |
+|---------|------------|--------|
+| `base_link_info.csv` | `base_link_info.csv` | 完全兼容 |
+| `traffic_measures.csv` | `scenarios.csv` | 超集：新增业务列 |
+| `link_results_*.csv` | `link_results_*.csv` | 完全兼容 |
+| — | `plans.csv` | 本项目新增 |
+
+**迁移步骤（从 V3 升级）**
+
+1. 将 `traffic_measures.csv` 重命名为 `scenarios.csv`
+2. 增加列：`PLAN_TYPE`、`EVENT_TYPE`、`SEVERITY`、`FEE_RATE`（无值可留空）
+3. 新建 `plans.csv`，为每个 `SIMU_NO > 0` 的方案增加一行元数据
+
+---
+
+## 3. base_link_info.csv
+
+路网几何与静态属性，用于绘制底图。
+
+### 3.1 字段定义
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `link_id` | 整数/字符串 | 是 | 路段唯一编号 |
+| `from_node` | 整数 | 是 | 起点节点 ID |
+| `to_node` | 整数 | 是 | 终点节点 ID |
+| `LENGTH2D` | 浮点 | 是 | 路段长度（米） |
+| `NUMLANES` | 整数 | 是 | 车道数 |
+| `FREESPD` | 浮点 | 是 | 自由流速度（km/h） |
+| `wkt_geom` | 字符串 | 是 | WKT 线形，如 `LINESTRING((x1 y1, x2 y2, ...))` |
+
+### 3.2 样例
+
+```csv
+link_id,from_node,to_node,LENGTH2D,NUMLANES,FREESPD,wkt_geom
+1001,1,2,450.5,3,90,"LINESTRING((100 200, 200 250, 300 280))"
+1002,2,3,320.0,2,80,"LINESTRING((300 280, 400 300))"
+1449,10,11,1200.0,4,100,"LINESTRING((500 100, 600 150, 700 200))"
+```
+
+### 3.3 解析说明
+
+- 前端解析 `wkt_geom` 为 Leaflet 折线坐标（`L.CRS.Simple` 平面坐标）
+- `link_id` 与结果文件中的 `LINK_ID` 必须一致
+
+---
+
+## 4. scenarios.csv
+
+方案配置表，由 V3 的 `traffic_measures.csv` 扩展而来。
+
+### 4.1 字段定义
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `SIMU_NO` | 整数 | 是 | 方案编号；**0 = 基准（无措施/基线）** |
+| `PLAN_TYPE` | 枚举 | 否 | `event_impact` / `congestion_pricing`；基准行可空 |
+| `LINK_ID` | 整数 | 条件 | 主要影响或收费路段；基准行可空 |
+| `EVENT_TYPE` | 枚举 | 条件 | 事件方案：`accident`/`breakdown`/`construction`/`weather`/`closure` |
+| `SEVERITY` | 枚举 | 条件 | `low` / `medium` / `high` |
+| `NUMLANES_ORIG` | 整数 | 否 | 原车道数 |
+| `NUMLANES_NEW` | 整数 | 否 | 改造后车道数；**0 表示封闭** |
+| `FEE_RATE` | 字符串/数值 | 条件 | 拥堵费：档位名或 SGD 金额，如 `3.0` 或 `medium` |
+| `TIMEINT` | 字符串 | 否 | 评估时段，如 `07:30-09:30` |
+| `RESULT_FILE` | 字符串 | 是 | 结果文件名，如 `link_results_1.csv`；基准一般为 `link_results_0.csv` |
+
+### 4.2 样例
+
+```csv
+SIMU_NO,PLAN_TYPE,LINK_ID,EVENT_TYPE,SEVERITY,NUMLANES_ORIG,NUMLANES_NEW,FEE_RATE,TIMEINT,RESULT_FILE
+0,,,,,,,,,link_results_0.csv
+1,event_impact,1449,accident,high,4,2,,07:30-09:30,link_results_1.csv
+2,congestion_pricing,1002,,,,,3.0,08:00-10:00,link_results_2.csv
+```
+
+### 4.3 业务规则
+
+| 规则 | 说明 |
+|------|------|
+| R1 | 必须存在且仅存在一行 `SIMU_NO=0` 作为基准 |
+| R2 | `SIMU_NO > 0` 时 `RESULT_FILE` 不得为空且文件必须存在 |
+| R3 | `PLAN_TYPE=event_impact` 时建议填写 `EVENT_TYPE`、`SEVERITY`；车道变化用 `NUMLANES_*` |
+| R4 | `PLAN_TYPE=congestion_pricing` 时建议填写 `FEE_RATE`、`LINK_ID` |
+| R5 | 同一 `SIMU_NO` 可对应多行（多路段），但 `RESULT_FILE` 应相同 |
+| R6 | 总览图蓝色高亮：取当前打开 `simu_no` 下所有 `LINK_ID` |
+
+### 4.4 新加坡业务映射
+
+| 业务概念 | CSV 表达 |
+|----------|----------|
+| 3 个月历史基线 | `SIMU_NO=0`，`plans.base_plan_name=Singapore-3M-Baseline` |
+| PIE Expressway 事故 | `EVENT_TYPE=accident`，`LINK_ID` 为 PIE 对应 link |
+| CBD 拥堵费上调 | `PLAN_TYPE=congestion_pricing`，`FEE_RATE` 提高 |
+| 车道封闭 | `NUMLANES_NEW=0` |
+| 占用车道 | `NUMLANES_NEW < NUMLANES_ORIG` |
+
+---
+
+## 5. link_results_*.csv
+
+仿真或模型输出的分段级指标，页面聚合为 link 级展示。
+
+### 5.1 字段定义
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `TIMEINT` | 字符串 | 是 | 时间区间 |
+| `LINKEVALSEGMENT` | 字符串 | 是 | 评估分段 ID，如 `1-0-136`（用于计算段长） |
+| `LINK_ID` | 整数 | 是 | 路段编号 |
+| `DENSITY(ALL)` | 浮点 | 是 | 密度 |
+| `DELAYREL(ALL)` | 字符串/浮点 | 是 | 相对延误，可带 `%`，如 `85%` |
+| `SPEED(ALL)` | 浮点 | 是 | 速度（km/h） |
+| `VOLUME(ALL)` | 浮点 | 是 | 流量 |
+
+### 5.2 样例
+
+```csv
+TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL)
+07:30-09:30,1449-0-100,1449,45.2,72%,65.0,1200
+07:30-09:30,1449-0-200,1449,52.1,88%,48.0,980
+07:30-09:30,1002-0-50,1002,30.0,55%,78.0,800
+```
+
+### 5.3 聚合规则（link 级）
+
+对固定 `LINK_ID` + `TIMEINT`（若多时段则按当前筛选时段）：
+
+1. **段长** `len(seg)`：由 `LINKEVALSEGMENT` 解析（与 V3 `loadResultFile` 逻辑一致，如取末段数值或按规则计算）
+2. **流量**  
+   `VOLUME_link = Σ VOLUME(ALL)_seg`
+3. **密度 / 延误 / 速度**（加权平均）  
+   `METRIC_link = Σ (METRIC_seg × len(seg)) / Σ len(seg)`
+4. **延误** 若含 `%`，比较前需统一解析为数值
+
+### 5.4 文件命名
+
+| 文件 | 对应 |
+|------|------|
+| `link_results_0.csv` | `SIMU_NO=0` 基准 |
+| `link_results_1.csv` | `SIMU_NO=1` |
+| `link_results_N.csv` | `SIMU_NO=N` |
+
+---
+
+## 6. plans.csv
+
+驱动 **方案列表页**（`plans.html`）的元数据，与 `scenarios.csv` 通过 `simu_no` 关联。
+
+### 6.1 字段定义
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `plan_id` | 字符串 | 是 | 方案唯一 ID，如 `P001` |
+| `name` | 字符串 | 是 | 方案显示名称 |
+| `plan_type` | 枚举 | 是 | `event_impact` / `congestion_pricing` |
+| `base_plan_name` | 字符串 | 是 | 基础方案/数据模板名称 |
+| `test_year` | 整数 | 是 | 测试年份，如 `2024` |
+| `status` | 枚举 | 是 | `tested` / `untested` / `failed` |
+| `creator` | 字符串 | 是 | 创建人 |
+| `updated_at` | 字符串 | 是 | 更新时间，`YYYY-MM-DD HH:mm` |
+| `simu_no` | 整数 | 是 | 关联 `scenarios.SIMU_NO` |
+| `result_file` | 字符串 | 是 | 冗余存储结果文件名，便于列表页校验 |
+| `weather` | 字符串 | 否 | 天气（网页新建时填写，默认晴天） |
+| `event_date` | 字符串 | 否 | 事件日期 `YYYY-MM-DD` |
+| `event_time` | 字符串 | 否 | 事件时间 `HH:mm` |
+
+**同步到仓库文件**：在 `plans.html` 点击底栏「导出 CSV」，将下载的 `plans.csv` **覆盖** 项目 `data/plans.csv` 后刷新页面。
+
+### 6.2 样例
+
+```csv
+plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file
+P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv
+P002,CBD拥堵费-中档费率,congestion_pricing,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-02 14:00,2,link_results_2.csv
+P003,CTE施工占道-晚高峰,event_impact,Singapore-3M-Baseline,2024,untested,分析师A,2024-06-03 11:20,3,link_results_3.csv
+```
+
+### 6.3 界面映射
+
+| plans.csv | 界面列 |
+|-----------|--------|
+| `name` | 方案名称 |
+| `plan_type` | 方案类型（需中文映射） |
+| `base_plan_name` | 基础方案 |
+| `test_year` | 测试年份 |
+| `status` | 方案状态 Tag |
+| `creator` | 创建人 |
+| `updated_at` | 更新时间 |
+
+**plan_type 中文映射**
+
+| 值 | 展示 |
+|----|------|
+| `event_impact` | 事件影响 |
+| `congestion_pricing` | 拥堵费仿真 |
+
+**status 中文映射**
+
+| 值 | 展示 |
+|----|------|
+| `tested` | 已测试 |
+| `untested` | 未测试 |
+| `failed` | 失败 |
+
+---
+
+## 7. 新增方案操作清单
+
+1. 运行模型/仿真，导出 `link_results_{N}.csv`
+2. 在 `scenarios.csv` 增加行：`SIMU_NO=N`，填写业务字段与 `RESULT_FILE`
+3. 在 `plans.csv` 增加行：`simu_no=N`，`status=tested`（或 `untested`）
+4. 将文件放入 `data/` 目录
+5. 重启或刷新浏览器（HTTP 服务保持运行）
+
+---
+
+## 8. 常见问题
+
+**Q：`fetch` 失败，页面空白？**  
+A：使用 `python -m http.server` 启动，勿用 `file://` 打开。
+
+**Q：点击路段提示无方案？**  
+A：该 `link_id` 未出现在当前 `simu_no` 的 `scenarios.csv` 记录中。
+
+**Q：V3 旧数据如何接入？**  
+A：重命名 `traffic_measures.csv` → `scenarios.csv`，补全新增列（可空），并新增 `plans.csv`。
+
+**Q：模型输出列名不一致？**  
+A：必须在导出阶段对齐为本规范列名，或在 ETL 脚本中重命名。
+
+---
+
+## 9. 校验建议（后续脚本）
+
+| 检查项 | 规则 |
+|--------|------|
+| 基准存在 | `scenarios` 含 `SIMU_NO=0` |
+| 文件存在 | 每个 `RESULT_FILE` 在磁盘上可读 |
+| ID 一致 | `scenarios.LINK_ID` ⊆ `base_link_info.link_id` |
+| 结果覆盖 | `link_results` 中 `LINK_ID` 与路网匹配 |
+| plans 一致 | `plans.simu_no` 在 `scenarios` 中存在 |
+
+---
+
+*文档结束*

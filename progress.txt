@@ -3,6 +3,7 @@
 - 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
 - CSV 数据：`data/plans.csv`，回退 `demo/data/plans.csv`
 - CONFIG 常量位于 `plans.html` 内联脚本顶部
+- 方案增删改持久化：`localStorage` 键 `pp803-plans-v1`（优先于 CSV）；清空缓存可恢复 CSV 初始数据
 
 ---
 
@@ -28,3 +29,11 @@
 ## 2026-05-19 — US-005 — 行内查看与删除图标
 
 - 放大镜/垃圾桶 stopPropagation；点击自动选中行
+
+## 2026-05-19 — US-006 — 新建事件方案表单
+
+- Modal：事件名称、日期、时间、天气（默认晴天）
+
+## 2026-05-19 — US-007 — 面包屑与站内增删
+
+- 面包屑仅「事件预测」；删除/新增即时生效并 localStorage 持久化；表格增加天气列

@@ -31,6 +31,8 @@ http://localhost:8000/index.html    # 地图对比（待实现，可带 ?simu_no
 
 5. 将模型或仿真导出的 CSV 放入 `data/` 目录（格式见 [docs/DATA_CSV.md](docs/DATA_CSV.md)）。最小样例见 [demo/data/](demo/data/)。
 
+**同步方案列表**：在 `plans.html` 底栏点击 **「导出 CSV」** → 用下载的 `plans.csv` **覆盖** `data/plans.csv` → 刷新页面。
+
 ---
 
 ## 项目结构（规划）
