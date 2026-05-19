@@ -1,0 +1,30 @@
+## Codebase Patterns
+
+- 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
+- CSV 数据：`data/plans.csv`，回退 `demo/data/plans.csv`
+- CONFIG 常量位于 `plans.html` 内联脚本顶部
+
+---
+
+## 2026-05-19 — US-001 — 页面骨架与 CSV 加载
+
+- 新增 `plans.html`、`data/plans.csv`
+- 实现 CONFIG、fetch 回退、parsePlansCsv、file:// 检测
+- 质量检查：http.server 200，plans.html / data/plans.csv 可访问
+
+## 2026-05-19 — US-002 — 方案表格与状态 Tag
+
+- 表格 9 列 + 单选 + 操作列；plan_type/status 中文映射与 Tag 样式
+- Learnings: escapeHtml 用于所有 CSV 文本输出
+
+## 2026-05-19 — US-003 — Tab 最新方案与方案列表
+
+- LATEST_LIMIT=10；切换 Tab 清空选中
+
+## 2026-05-19 — US-004 — 行选与底栏打开删除
+
+- 单选 radio；打开跳转 index.html?simu_no=；未测试 Toast；删除 confirm
+
+## 2026-05-19 — US-005 — 行内查看与删除图标
+
+- 放大镜/垃圾桶 stopPropagation；点击自动选中行

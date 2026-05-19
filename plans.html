@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>方案管理 - 事故大模型评估</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f0f2f5;
+      color: #333;
+      min-height: 100vh;
+    }
+    .page { max-width: 1400px; margin: 0 auto; padding: 16px 24px 80px; }
+    .breadcrumb { font-size: 14px; color: #999; margin-bottom: 16px; }
+    .breadcrumb .sep { margin: 0 8px; color: #ccc; }
+    .breadcrumb .current { color: #333; font-weight: 500; }
+    .section-title { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+    .new-plan-card {
+      width: 120px; height: 100px; border-radius: 4px; cursor: pointer;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 20px; position: relative; overflow: hidden;
+    }
+    .new-plan-card::before {
+      content: ""; position: absolute; inset: 0;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 60'%3E%3Cpath d='M10 50 L50 20 L90 50' stroke='rgba(255,255,255,0.3)' fill='none' stroke-width='2'/%3E%3C/svg%3E") center/cover;
+    }
+    .new-plan-card .plus {
+      font-size: 36px; color: #fff; font-weight: 300; z-index: 1;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid #e8e8e8; margin-bottom: 0; }
+    .tab {
+      padding: 12px 0; font-size: 14px; cursor: pointer; color: #666;
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+    }
+    .tab.active { color: #1890ff; border-bottom-color: #1890ff; font-weight: 500; }
+    .table-wrap {
+      background: #fff; border: 1px solid #e8e8e8; border-top: none;
+      max-height: calc(100vh - 320px); overflow: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 12px 8px; text-align: left; border-bottom: 1px solid #f0f0f0; }
+    th { background: #fafafa; font-weight: 500; color: #666; white-space: nowrap; }
+    tr:nth-child(even) { background: #fafafa; }
+    tr.selected { background: #e6f7ff !important; }
+    tr:hover { background: #f5f5f5; }
+    tr.selected:hover { background: #e6f7ff !important; }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px;
+    }
+    .tag-tested { background: #f6ffed; color: #52c41a; border: 1px solid #b7eb8f; }
+    .tag-untested { background: #fafafa; color: #999; border: 1px solid #d9d9d9; }
+    .tag-failed { background: #fff2f0; color: #ff4d4f; border: 1px solid #ffccc7; }
+    .ops { display: flex; gap: 8px; }
+    .icon-btn {
+      width: 28px; height: 28px; border-radius: 50%; border: none; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .icon-btn-view { background: #e6f7ff; color: #1890ff; }
+    .icon-btn-del { background: #fff2f0; color: #ff4d4f; }
+    .footer-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+      border-top: 1px solid #e8e8e8; padding: 12px 24px; display: flex; gap: 12px; z-index: 100;
+    }
+    .btn {
+      padding: 8px 20px; border-radius: 4px; font-size: 14px; cursor: pointer; border: none;
+    }
+    .btn-primary { background: #1890ff; color: #fff; }
+    .btn-primary:hover { background: #40a9ff; }
+    .btn-danger { background: #ff4d4f; color: #fff; }
+    .btn-danger:hover { background: #ff7875; }
+    .alert {
+      padding: 12px 16px; border-radius: 4px; margin-bottom: 16px; font-size: 14px;
+    }
+    .alert-error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
+    .alert-info { background: #e6f7ff; border: 1px solid #91d5ff; color: #0050b3; }
+    .empty-state { padding: 48px; text-align: center; color: #999; }
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200;
+      align-items: center; justify-content: center;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal {
+      background: #fff; border-radius: 8px; padding: 24px; max-width: 480px; width: 90%;
+    }
+    .modal h3 { margin-bottom: 12px; }
+    .modal p { font-size: 14px; line-height: 1.6; color: #666; margin-bottom: 16px; }
+    .modal .btn { margin-top: 8px; }
+    .toast {
+      position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.75); color: #fff; padding: 10px 20px; border-radius: 4px;
+      font-size: 14px; z-index: 300; display: none;
+    }
+    .toast.show { display: block; }
+    #loadStatus { display: none; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <nav class="breadcrumb" id="breadcrumb"></nav>
+
+    <h2 class="section-title">新建方案</h2>
+    <div class="new-plan-card" id="btnNewPlan" title="新建方案">
+      <span class="plus">+</span>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" data-tab="latest">最新方案</div>
+      <div class="tab" data-tab="all">方案列表</div>
+    </div>
+
+    <div id="alertBox"></div>
+    <div id="loadStatus" class="alert alert-info">正在加载方案数据…</div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:40px"></th>
+            <th>序号</th>
+            <th>方案名称</th>
+            <th>方案类型</th>
+            <th>基础方案</th>
+            <th>测试年份</th>
+            <th>方案状态</th>
+            <th>创建人</th>
+            <th>更新时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <div id="emptyState" class="empty-state" style="display:none">
+        暂无方案，请按文档添加 CSV
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-bar">
+    <button type="button" class="btn btn-primary" id="btnOpen">打开</button>
+    <button type="button" class="btn btn-danger" id="btnDelete">删除</button>
+  </div>
+
+  <div class="modal-overlay" id="modalNew">
+    <div class="modal">
+      <h3>新建方案</h3>
+      <p>MVP 阶段请在外部完成模型/仿真后，按以下步骤添加数据：</p>
+      <ol style="margin-left:20px;font-size:14px;color:#666;line-height:1.8">
+        <li>导出 <code>link_results_N.csv</code></li>
+        <li>在 <code>data/scenarios.csv</code> 登记方案</li>
+        <li>在 <code>data/plans.csv</code> 增加一行</li>
+      </ol>
+      <p>详见 <code>docs/DATA_CSV.md</code> 第 7 节。</p>
+      <button type="button" class="btn btn-primary" id="btnModalClose">知道了</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const CONFIG = {
+      DATA_PATH: "data/plans.csv",
+      DEMO_PATH: "demo/data/plans.csv",
+      LATEST_LIMIT: 10,
+      breadcrumb: ["公路模型", "快速预测评估"]
+    };
+
+    const REQUIRED_COLUMNS = [
+      "plan_id", "name", "plan_type", "base_plan_name", "test_year",
+      "status", "creator", "updated_at", "simu_no", "result_file"
+    ];
+
+    const PLAN_TYPE_MAP = {
+      event_impact: "事件影响",
+      congestion_pricing: "拥堵费仿真"
+    };
+
+    const STATUS_MAP = {
+      tested: { label: "已测试", class: "tag-tested" },
+      untested: { label: "未测试", class: "tag-untested" },
+      failed: { label: "失败", class: "tag-failed" }
+    };
+
+    let allPlans = [];
+    let activeTab = "latest";
+    let selectedPlanId = null;
+
+    function escapeHtml(str) {
+      const d = document.createElement("div");
+      d.textContent = str == null ? "" : String(str);
+      return d.innerHTML;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2500);
+    }
+
+    function showAlert(msg, type) {
+      const box = document.getElementById("alertBox");
+      box.innerHTML = `<div class="alert alert-${type}">${escapeHtml(msg)}</div>`;
+    }
+
+    function renderBreadcrumb() {
+      const parts = CONFIG.breadcrumb;
+      const html = parts.map((p, i) => {
+        if (i === parts.length - 1) return `<span class="current">${escapeHtml(p)}</span>`;
+        return `${escapeHtml(p)}<span class="sep">&gt;</span>`;
+      }).join("");
+      document.getElementById("breadcrumb").innerHTML = html;
+    }
+
+    function parsePlansCsv(text) {
+      const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) return [];
+      const headers = lines[0].split(",").map(h => h.trim());
+      for (const col of REQUIRED_COLUMNS) {
+        if (!headers.includes(col)) {
+          throw new Error(`CSV 缺少必填列: ${col}`);
+        }
+      }
+      const rows = [];
+      for (let i = 1; i < lines.length; i++) {
+        const values = parseCsvLine(lines[i]);
+        const row = {};
+        headers.forEach((h, idx) => { row[h] = (values[idx] || "").trim(); });
+        rows.push({
+          plan_id: row.plan_id,
+          name: row.name,
+          plan_type: row.plan_type,
+          base_plan_name: row.base_plan_name,
+          test_year: row.test_year,
+          status: row.status,
+          creator: row.creator,
+          updated_at: row.updated_at,
+          simu_no: parseInt(row.simu_no, 10),
+          result_file: row.result_file
+        });
+      }
+      return rows;
+    }
+
+    function parseCsvLine(line) {
+      const result = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (c === '"') { inQuotes = !inQuotes; continue; }
+        if (c === "," && !inQuotes) { result.push(cur); cur = ""; continue; }
+        cur += c;
+      }
+      result.push(cur);
+      return result;
+    }
+
+    async function loadPlansCsv() {
+      if (location.protocol === "file:") {
+        throw new Error("请使用 python -m http.server 访问，不要直接打开 file://");
+      }
+      let text;
+      try {
+        const res = await fetch(CONFIG.DATA_PATH);
+        if (res.ok) {
+          text = await res.text();
+        } else {
+          const demoRes = await fetch(CONFIG.DEMO_PATH);
+          if (!demoRes.ok) throw new Error(`无法加载 ${CONFIG.DATA_PATH} 或 ${CONFIG.DEMO_PATH}`);
+          text = await demoRes.text();
+        }
+      } catch (e) {
+        const demoRes = await fetch(CONFIG.DEMO_PATH);
+        if (!demoRes.ok) throw e;
+        text = await demoRes.text();
+      }
+      return parsePlansCsv(text);
+    }
+
+    function getDisplayPlans() {
+      const sorted = [...allPlans].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      if (activeTab === "latest") {
+        return sorted.slice(0, CONFIG.LATEST_LIMIT);
+      }
+      return sorted;
+    }
+
+    function getSelectedPlan() {
+      return allPlans.find(p => p.plan_id === selectedPlanId) || null;
+    }
+
+    function selectRow(planId) {
+      selectedPlanId = planId;
+      renderTable();
+    }
+
+    function clearSelection() {
+      selectedPlanId = null;
+    }
+
+    function openPlan(plan) {
+      if (!plan) {
+        showToast("请先选择方案");
+        return;
+      }
+      if (plan.status !== "tested") {
+        showToast("方案未测试，无法打开");
+        return;
+      }
+      window.location.href = `index.html?simu_no=${plan.simu_no}`;
+    }
+
+    function deletePlan(plan) {
+      if (!plan) {
+        showToast("请先选择方案");
+        return;
+      }
+      if (!confirm(`确定删除方案「${plan.name}」？`)) return;
+      showToast("请编辑 plans.csv 后刷新");
+    }
+
+    function renderTable() {
+      const plans = getDisplayPlans();
+      const tbody = document.getElementById("tableBody");
+      const empty = document.getElementById("emptyState");
+
+      if (plans.length === 0) {
+        tbody.innerHTML = "";
+        empty.style.display = "block";
+        return;
+      }
+      empty.style.display = "none";
+
+      tbody.innerHTML = plans.map((p, idx) => {
+        const st = STATUS_MAP[p.status] || { label: p.status, class: "tag-untested" };
+        const typeLabel = PLAN_TYPE_MAP[p.plan_type] || p.plan_type;
+        const checked = p.plan_id === selectedPlanId ? "checked" : "";
+        const rowClass = p.plan_id === selectedPlanId ? "selected" : "";
+        return `<tr class="${rowClass}" data-plan-id="${escapeHtml(p.plan_id)}">
+          <td><input type="radio" name="planSelect" ${checked} /></td>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(p.name)}</td>
+          <td>${escapeHtml(typeLabel)}</td>
+          <td>${escapeHtml(p.base_plan_name)}</td>
+          <td>${escapeHtml(p.test_year)}</td>
+          <td><span class="tag ${st.class}">${escapeHtml(st.label)}</span></td>
+          <td>${escapeHtml(p.creator)}</td>
+          <td>${escapeHtml(p.updated_at)}</td>
+          <td class="ops">
+            <button type="button" class="icon-btn icon-btn-del" data-action="delete" title="删除">🗑</button>
+            <button type="button" class="icon-btn icon-btn-view" data-action="view" title="查看">🔍</button>
+          </td>
+        </tr>`;
+      }).join("");
+
+      tbody.querySelectorAll("tr").forEach(tr => {
+        const planId = tr.dataset.planId;
+        const plan = plans.find(p => p.plan_id === planId);
+        tr.querySelector('input[type="radio"]').addEventListener("change", () => selectRow(planId));
+        tr.addEventListener("click", (e) => {
+          if (e.target.closest(".icon-btn")) return;
+          selectRow(planId);
+          tr.querySelector('input[type="radio"]').checked = true;
+        });
+        tr.querySelector('[data-action="view"]').addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectRow(planId);
+          openPlan(plan);
+        });
+        tr.querySelector('[data-action="delete"]').addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectRow(planId);
+          deletePlan(plan);
+        });
+      });
+    }
+
+    function initTabs() {
+      document.querySelectorAll(".tab").forEach(tab => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+          tab.classList.add("active");
+          activeTab = tab.dataset.tab;
+          clearSelection();
+          renderTable();
+        });
+      });
+    }
+
+    async function init() {
+      renderBreadcrumb();
+
+      if (location.protocol === "file:") {
+        showAlert("请使用 python -m http.server 访问", "error");
+        return;
+      }
+
+      document.getElementById("loadStatus").style.display = "block";
+      try {
+        allPlans = await loadPlansCsv();
+        document.getElementById("loadStatus").style.display = "none";
+        document.getElementById("alertBox").innerHTML = "";
+        initTabs();
+        renderTable();
+      } catch (e) {
+        document.getElementById("loadStatus").style.display = "none";
+        showAlert(e.message || "加载失败", "error");
+        console.error(e);
+      }
+
+      document.getElementById("btnOpen").addEventListener("click", () => openPlan(getSelectedPlan()));
+      document.getElementById("btnDelete").addEventListener("click", () => deletePlan(getSelectedPlan()));
+      document.getElementById("btnNewPlan").addEventListener("click", () => {
+        document.getElementById("modalNew").classList.add("show");
+      });
+      document.getElementById("btnModalClose").addEventListener("click", () => {
+        document.getElementById("modalNew").classList.remove("show");
+      });
+      document.getElementById("modalNew").addEventListener("click", (e) => {
+        if (e.target.id === "modalNew") document.getElementById("modalNew").classList.remove("show");
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
