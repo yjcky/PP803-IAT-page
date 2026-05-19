@@ -83,31 +83,32 @@
     },
     {
       "id": "US-006",
-      "title": "新建方案入口占位",
-      "description": "作为管理员，我希望有明确的新建入口，以便了解如何通过 CSV 增加新方案。",
+      "title": "新建事件方案表单",
+      "description": "作为管理员，我希望在弹窗中填写事件名称、日期、时间、天气来创建方案，以便快速录入预测任务。",
       "acceptanceCriteria": [
-        "页面显示「新建方案」标题与带 + 的卡片区域（CSS 渐变或占位图均可）",
-        "点击新建卡片弹出 Modal，说明步骤：编辑 plans.csv 与结果文件，详见 docs/DATA_CSV.md §7",
-        "Modal 可关闭，不调用后端接口",
-        "本地 python -m http.server 启动后新建入口可见且 Modal 正常且无控制台报错"
+        "点击新建卡片弹出表单：事件名称、日期、时间、天气（默认晴天）",
+        "提交后方案立即出现在列表，状态为未测试，并写入 localStorage",
+        "取消可关闭 Modal",
+        "本地 python -m http.server 启动后创建流程无控制台报错"
       ],
       "priority": 6,
-      "passes": false,
-      "notes": "已在 plans.html 实现，待下一轮验收标记"
+      "passes": true,
+      "notes": "表单字段：事件名称/日期/时间/天气；localStorage 持久化"
     },
     {
       "id": "US-007",
-      "title": "面包屑与空态优化",
-      "description": "作为用户，我希望看到模块路径并在无数据时获得友好提示，以便理解当前位置与下一步操作。",
+      "title": "面包屑与站内增删",
+      "description": "作为用户，我希望面包屑仅显示「事件预测」，并能在网页上直接新增、删除方案。",
       "acceptanceCriteria": [
-        "顶栏展示 CONFIG.breadcrumb 默认「公路模型 > 快速预测评估」，分隔符样式灰色、当前项深色",
-        "plans.csv 为空数组时表格区显示空态文案「暂无方案，请按文档添加 CSV」",
-        "表格区域 max-height 可滚动，底栏按钮不被遮挡",
-        "Verify in browser: 1280x720 下布局与参考截图结构一致（新建区+Tab+表+底栏）"
+        "顶栏仅展示「事件预测」",
+        "删除方案后列表立即更新，不再提示编辑 plans.csv",
+        "新增/删除通过 localStorage 持久化，刷新后仍保留",
+        "表格含天气列；空态提示点击 + 新建",
+        "Verify in browser: 增删与面包屑符合要求"
       ],
       "priority": 7,
-      "passes": false,
-      "notes": "面包屑与空态已实现，待浏览器布局验收"
+      "passes": true,
+      "notes": "STORAGE_KEY pp803-plans-v1；删除即时生效"
     }
   ]
 }

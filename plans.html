@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>方案管理 - 事故大模型评估</title>
+  <title>事件预测 - 方案管理</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -86,9 +86,20 @@
     .modal {
       background: #fff; border-radius: 8px; padding: 24px; max-width: 480px; width: 90%;
     }
-    .modal h3 { margin-bottom: 12px; }
+    .modal h3 { margin-bottom: 16px; }
     .modal p { font-size: 14px; line-height: 1.6; color: #666; margin-bottom: 16px; }
-    .modal .btn { margin-top: 8px; }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 13px; color: #666; margin-bottom: 6px; }
+    .form-group label .req { color: #ff4d4f; }
+    .form-group input, .form-group select {
+      width: 100%; padding: 8px 10px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 14px;
+    }
+    .form-group input:focus, .form-group select:focus {
+      border-color: #1890ff; outline: none; box-shadow: 0 0 0 2px rgba(24,144,255,0.2);
+    }
+    .modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; }
+    .btn-default { background: #fff; color: #333; border: 1px solid #d9d9d9; }
+    .btn-default:hover { border-color: #1890ff; color: #1890ff; }
     .toast {
       position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
       background: rgba(0,0,0,0.75); color: #fff; padding: 10px 20px; border-radius: 4px;
@@ -122,6 +133,7 @@
             <th style="width:40px"></th>
             <th>序号</th>
             <th>方案名称</th>
+            <th>天气</th>
             <th>方案类型</th>
             <th>基础方案</th>
             <th>测试年份</th>
@@ -134,7 +146,7 @@
         <tbody id="tableBody"></tbody>
       </table>
       <div id="emptyState" class="empty-state" style="display:none">
-        暂无方案，请按文档添加 CSV
+        暂无方案，点击上方「+」新建事件方案
       </div>
     </div>
   </div>
@@ -146,15 +158,35 @@
 
   <div class="modal-overlay" id="modalNew">
     <div class="modal">
-      <h3>新建方案</h3>
-      <p>MVP 阶段请在外部完成模型/仿真后，按以下步骤添加数据：</p>
-      <ol style="margin-left:20px;font-size:14px;color:#666;line-height:1.8">
-        <li>导出 <code>link_results_N.csv</code></li>
-        <li>在 <code>data/scenarios.csv</code> 登记方案</li>
-        <li>在 <code>data/plans.csv</code> 增加一行</li>
-      </ol>
-      <p>详见 <code>docs/DATA_CSV.md</code> 第 7 节。</p>
-      <button type="button" class="btn btn-primary" id="btnModalClose">知道了</button>
+      <h3>新建事件方案</h3>
+      <form id="formNewPlan">
+        <div class="form-group">
+          <label><span class="req">*</span> 事件名称</label>
+          <input type="text" id="inputEventName" placeholder="请输入事件名称" required />
+        </div>
+        <div class="form-group">
+          <label><span class="req">*</span> 日期</label>
+          <input type="date" id="inputEventDate" required />
+        </div>
+        <div class="form-group">
+          <label><span class="req">*</span> 时间</label>
+          <input type="time" id="inputEventTime" required />
+        </div>
+        <div class="form-group">
+          <label>天气</label>
+          <select id="inputWeather">
+            <option value="晴天" selected>晴天</option>
+            <option value="多云">多云</option>
+            <option value="阴雨">阴雨</option>
+            <option value="暴雨">暴雨</option>
+            <option value="雾霾">雾霾</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-default" id="btnModalCancel">取消</button>
+          <button type="submit" class="btn btn-primary">创建</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -165,7 +197,10 @@
       DATA_PATH: "data/plans.csv",
       DEMO_PATH: "demo/data/plans.csv",
       LATEST_LIMIT: 10,
-      breadcrumb: ["公路模型", "快速预测评估"]
+      STORAGE_KEY: "pp803-plans-v1",
+      breadcrumbTitle: "事件预测",
+      defaultBasePlan: "Singapore-3M-Baseline",
+      defaultCreator: "超级管理员"
     };
 
     const REQUIRED_COLUMNS = [
@@ -207,12 +242,115 @@
     }
 
     function renderBreadcrumb() {
-      const parts = CONFIG.breadcrumb;
-      const html = parts.map((p, i) => {
-        if (i === parts.length - 1) return `<span class="current">${escapeHtml(p)}</span>`;
-        return `${escapeHtml(p)}<span class="sep">&gt;</span>`;
-      }).join("");
-      document.getElementById("breadcrumb").innerHTML = html;
+      document.getElementById("breadcrumb").innerHTML =
+        `<span class="current">${escapeHtml(CONFIG.breadcrumbTitle)}</span>`;
+    }
+
+    function savePlansToStorage() {
+      try {
+        localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(allPlans));
+      } catch (e) {
+        console.error("保存失败", e);
+        showToast("保存到浏览器失败，请检查存储空间");
+      }
+    }
+
+    function loadPlansFromStorage() {
+      try {
+        const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        return Array.isArray(data) ? data : null;
+      } catch (e) {
+        console.warn("读取本地缓存失败", e);
+        return null;
+      }
+    }
+
+    function normalizePlan(row) {
+      return {
+        plan_id: row.plan_id,
+        name: row.name,
+        plan_type: row.plan_type || "event_impact",
+        base_plan_name: row.base_plan_name || CONFIG.defaultBasePlan,
+        test_year: String(row.test_year),
+        status: row.status || "untested",
+        creator: row.creator || CONFIG.defaultCreator,
+        updated_at: row.updated_at,
+        simu_no: Number(row.simu_no),
+        result_file: row.result_file || `link_results_${row.simu_no}.csv`,
+        weather: row.weather || "晴天",
+        event_date: row.event_date || "",
+        event_time: row.event_time || ""
+      };
+    }
+
+    function nextPlanId() {
+      let max = 0;
+      allPlans.forEach(p => {
+        const m = /^P(\d+)$/.exec(p.plan_id);
+        if (m) max = Math.max(max, parseInt(m[1], 10));
+      });
+      return `P${String(max + 1).padStart(3, "0")}`;
+    }
+
+    function nextSimuNo() {
+      return allPlans.reduce((m, p) => Math.max(m, p.simu_no || 0), 0) + 1;
+    }
+
+    function formatUpdatedAt(dateStr, timeStr) {
+      const t = (timeStr || "00:00").slice(0, 5);
+      return `${dateStr} ${t}`;
+    }
+
+    function resetNewPlanForm() {
+      document.getElementById("formNewPlan").reset();
+      document.getElementById("inputWeather").value = "晴天";
+      const today = new Date();
+      document.getElementById("inputEventDate").value = today.toISOString().slice(0, 10);
+      document.getElementById("inputEventTime").value = "08:00";
+    }
+
+    function openNewPlanModal() {
+      resetNewPlanForm();
+      document.getElementById("modalNew").classList.add("show");
+    }
+
+    function closeNewPlanModal() {
+      document.getElementById("modalNew").classList.remove("show");
+    }
+
+    function createPlanFromForm() {
+      const name = document.getElementById("inputEventName").value.trim();
+      const eventDate = document.getElementById("inputEventDate").value;
+      const eventTime = document.getElementById("inputEventTime").value;
+      const weather = document.getElementById("inputWeather").value;
+      if (!name || !eventDate || !eventTime) {
+        showToast("请填写必填项");
+        return;
+      }
+      const simuNo = nextSimuNo();
+      const plan = normalizePlan({
+        plan_id: nextPlanId(),
+        name,
+        plan_type: "event_impact",
+        base_plan_name: CONFIG.defaultBasePlan,
+        test_year: eventDate.slice(0, 4),
+        status: "untested",
+        creator: CONFIG.defaultCreator,
+        updated_at: formatUpdatedAt(eventDate, eventTime),
+        simu_no: simuNo,
+        result_file: `link_results_${simuNo}.csv`,
+        weather,
+        event_date: eventDate,
+        event_time: eventTime
+      });
+      allPlans.push(plan);
+      savePlansToStorage();
+      closeNewPlanModal();
+      clearSelection();
+      renderTable();
+      showToast("方案已创建");
     }
 
     function parsePlansCsv(text) {
@@ -229,7 +367,7 @@
         const values = parseCsvLine(lines[i]);
         const row = {};
         headers.forEach((h, idx) => { row[h] = (values[idx] || "").trim(); });
-        rows.push({
+        rows.push(normalizePlan({
           plan_id: row.plan_id,
           name: row.name,
           plan_type: row.plan_type,
@@ -239,8 +377,11 @@
           creator: row.creator,
           updated_at: row.updated_at,
           simu_no: parseInt(row.simu_no, 10),
-          result_file: row.result_file
-        });
+          result_file: row.result_file,
+          weather: row.weather || "晴天",
+          event_date: row.event_date || "",
+          event_time: row.event_time || ""
+        }));
       }
       return rows;
     }
@@ -320,7 +461,11 @@
         return;
       }
       if (!confirm(`确定删除方案「${plan.name}」？`)) return;
-      showToast("请编辑 plans.csv 后刷新");
+      allPlans = allPlans.filter(p => p.plan_id !== plan.plan_id);
+      savePlansToStorage();
+      if (selectedPlanId === plan.plan_id) clearSelection();
+      renderTable();
+      showToast("方案已删除");
     }
 
     function renderTable() {
@@ -344,6 +489,7 @@
           <td><input type="radio" name="planSelect" ${checked} /></td>
           <td>${idx + 1}</td>
           <td>${escapeHtml(p.name)}</td>
+          <td>${escapeHtml(p.weather || "晴天")}</td>
           <td>${escapeHtml(typeLabel)}</td>
           <td>${escapeHtml(p.base_plan_name)}</td>
           <td>${escapeHtml(p.test_year)}</td>
@@ -401,7 +547,13 @@
 
       document.getElementById("loadStatus").style.display = "block";
       try {
-        allPlans = await loadPlansCsv();
+        const cached = loadPlansFromStorage();
+        if (cached && cached.length > 0) {
+          allPlans = cached.map(normalizePlan);
+        } else {
+          allPlans = await loadPlansCsv();
+          savePlansToStorage();
+        }
         document.getElementById("loadStatus").style.display = "none";
         document.getElementById("alertBox").innerHTML = "";
         initTabs();
@@ -414,14 +566,14 @@
 
       document.getElementById("btnOpen").addEventListener("click", () => openPlan(getSelectedPlan()));
       document.getElementById("btnDelete").addEventListener("click", () => deletePlan(getSelectedPlan()));
-      document.getElementById("btnNewPlan").addEventListener("click", () => {
-        document.getElementById("modalNew").classList.add("show");
-      });
-      document.getElementById("btnModalClose").addEventListener("click", () => {
-        document.getElementById("modalNew").classList.remove("show");
+      document.getElementById("btnNewPlan").addEventListener("click", openNewPlanModal);
+      document.getElementById("btnModalCancel").addEventListener("click", closeNewPlanModal);
+      document.getElementById("formNewPlan").addEventListener("submit", (e) => {
+        e.preventDefault();
+        createPlanFromForm();
       });
       document.getElementById("modalNew").addEventListener("click", (e) => {
-        if (e.target.id === "modalNew") document.getElementById("modalNew").classList.remove("show");
+        if (e.target.id === "modalNew") closeNewPlanModal();
       });
     }
 
