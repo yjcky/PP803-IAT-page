@@ -80,12 +80,16 @@
     .alert-info { background: #e6f7ff; border: 1px solid #91d5ff; color: #0050b3; }
     .empty-state { padding: 48px; text-align: center; color: #999; }
     .modal-overlay {
-      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200;
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      /* Leaflet 各 pane 最高约 700，弹窗须在其之上 */
+      z-index: 2000;
       align-items: center; justify-content: center;
     }
     .modal-overlay.show { display: flex; }
     .modal {
+      position: relative; z-index: 1;
       background: #fff; border-radius: 8px; padding: 24px; max-width: 480px; width: 90%;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.15);
     }
     .modal h3 { margin-bottom: 16px; }
     .modal p { font-size: 14px; line-height: 1.6; color: #666; margin-bottom: 16px; }
@@ -104,7 +108,7 @@
     .toast {
       position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
       background: rgba(0,0,0,0.75); color: #fff; padding: 10px 20px; border-radius: 4px;
-      font-size: 14px; z-index: 300; display: none;
+      font-size: 14px; z-index: 2100; display: none;
     }
     .toast.show { display: block; }
     #loadStatus { display: none; }
@@ -113,7 +117,6 @@
     body.view-create .list-panel { display: none; }
     body.view-create .map-section { display: block; }
     body.view-create .footer-bar { display: none; }
-    body.view-create .modal-overlay { z-index: 250; }
     #mapOverview {
       width: 100%;
       height: calc(100vh - 100px);
@@ -129,7 +132,11 @@
       margin-bottom: 8px;
       gap: 12px;
     }
-    .map-toolbar .hint { font-size: 13px; color: #666; }
+    .map-toolbar .hint { font-size: 13px; color: #666; flex: 1; }
+    .map-toolbar .map-link-status {
+      font-size: 13px; color: #3366cc; margin-top: 2px;
+    }
+    .map-toolbar-left { display: flex; flex-direction: column; gap: 2px; flex: 1; }
     #mapLoadStatus {
       display: none;
       padding: 8px 12px;
@@ -193,7 +200,10 @@
 
     <div class="map-section" id="mapSection">
       <div class="map-toolbar">
-        <span class="hint">路网总览 — 点击路段可选中（可选）</span>
+        <div class="map-toolbar-left">
+          <span class="hint">路网总览 — 点击路段可选中（可选）</span>
+          <span class="map-link-status" id="mapSelectedLinkHint"></span>
+        </div>
         <button type="button" class="btn btn-default" id="btnBackToList">返回列表</button>
       </div>
       <div id="mapLoadStatus">正在加载路网…</div>
@@ -282,6 +292,8 @@
     let activeTab = "latest";
     let selectedPlanId = null;
     let mapInitialized = false;
+    /** 路网页上正在编辑路段的方案（创建后点选会写入其 link_id） */
+    let mapEditingPlanId = null;
 
     function escapeHtml(str) {
       const d = document.createElement("div");
@@ -379,10 +391,34 @@
     }
 
     function updateSelectedLinkHint() {
-      const el = document.getElementById("selectedLinkHint");
-      if (!el) return;
       const id = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
-      el.textContent = id != null ? `已选路段：${id}` : "未选择路段（可选，直接在地图上点击路段）";
+      const modalText = id != null ? `已选路段：${id}` : "未选择路段（可选，直接在地图上点击路段）";
+      const mapEl = document.getElementById("mapSelectedLinkHint");
+      const modalEl = document.getElementById("selectedLinkHint");
+      if (modalEl) modalEl.textContent = modalText;
+      if (mapEl) {
+        const plan = mapEditingPlanId ? allPlans.find(p => p.plan_id === mapEditingPlanId) : null;
+        const planLabel = plan ? `「${plan.name}」` : "";
+        if (id != null) {
+          mapEl.textContent = plan
+            ? `当前方案 ${planLabel} 已选路段：${id}（点击其他路段可改选）`
+            : `已选路段：${id}`;
+        } else if (plan) {
+          mapEl.textContent = `当前方案 ${planLabel}：未选择路段，请在地图上点击`;
+        } else {
+          mapEl.textContent = "";
+        }
+      }
+    }
+
+    function applyLinkToMapEditingPlan(linkId) {
+      if (!mapEditingPlanId) return;
+      const plan = allPlans.find(p => p.plan_id === mapEditingPlanId);
+      if (!plan) return;
+      plan.link_id = linkId != null ? linkId : "";
+      savePlansToStorage();
+      renderTable();
+      updateSelectedLinkHint();
     }
 
     async function enterCreateMode() {
@@ -395,7 +431,10 @@
       try {
         if (!mapInitialized) {
           await MapOverview.init(document.getElementById("mapOverview"), {
-            onLinkSelect: () => updateSelectedLinkHint(),
+            onLinkSelect: (linkId) => {
+              updateSelectedLinkHint();
+              applyLinkToMapEditingPlan(linkId);
+            },
             onProgress: (done, total) => {
               loadEl.textContent = `正在绘制路网 ${done}/${total}…`;
             }
@@ -414,6 +453,7 @@
 
     function exitCreateMode() {
       closeNewPlanModal();
+      mapEditingPlanId = null;
       if (mapInitialized && typeof MapOverview !== "undefined") {
         MapOverview.destroy();
         mapInitialized = false;
@@ -455,6 +495,7 @@
     }
 
     function openNewPlanModal() {
+      mapEditingPlanId = null;
       resetNewPlanForm();
       if (typeof MapOverview !== "undefined") MapOverview.clearSelection();
       updateSelectedLinkHint();
@@ -493,11 +534,14 @@
         link_id: linkId != null ? linkId : ""
       });
       allPlans.push(plan);
+      mapEditingPlanId = plan.plan_id;
+      selectedPlanId = plan.plan_id;
       savePlansToStorage();
-      exitCreateMode();
-      clearSelection();
+      closeNewPlanModal();
+      applyLinkToMapEditingPlan(linkId);
       renderTable();
-      showToast("方案已创建");
+      updateSelectedLinkHint();
+      showToast("方案已创建，可继续在地图上点选路段");
     }
 
     function parsePlansCsv(text) {

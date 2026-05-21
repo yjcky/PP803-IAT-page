@@ -1,0 +1,114 @@
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/scheme-management-mvp",
+  "description": "方案管理窗口 MVP：plans.html 读取 plans.csv，Tab 列表、行选、打开/删除与参考 UI 对齐",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "页面骨架与 CSV 加载",
+      "description": "作为交通分析师，我希望打开方案管理页时能可靠加载 plans.csv，以便后续展示方案列表。",
+      "acceptanceCriteria": [
+        "新增 plans.html（HTML+CSS+JS），含 CONFIG.DATA_PATH 可切换 data/plans.csv 与 demo/data/plans.csv",
+        "若 data/plans.csv 不存在则从 demo/data/plans.csv 复制或 fetch 回退 demo 路径",
+        "实现 parsePlansCsv(text) 返回 PlanRow[]，校验必填列 plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file",
+        "CSV 解析失败或 fetch 失败时页面显示可读错误信息，不白屏",
+        "使用 file:// 打开时提示「请使用 python -m http.server 访问」",
+        "本地 python -m http.server 8000 启动后访问 plans.html 无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "plans.html + data/plans.csv; fetch 回退 demo 路径"
+    },
+    {
+      "id": "US-002",
+      "title": "方案表格与状态 Tag",
+      "description": "作为交通分析师，我希望在表格中看到全部方案关键字段与状态标签，以便快速识别可打开的方案。",
+      "acceptanceCriteria": [
+        "表格列：复选框、序号、方案名称、方案类型、基础方案、测试年份、方案状态、创建人、更新时间、操作（共 9 数据列+序号+操作）",
+        "plan_type 映射：event_impact→事件影响，congestion_pricing→拥堵费仿真",
+        "status 映射：tested→绿色「已测试」，untested→灰色「未测试」，failed→红色「失败」",
+        "表格行数与 plans.csv 记录数一致；单元格文本 HTML 转义防注入",
+        "斑马纹/边框样式对齐 Element 或 Ant Design 表格风格",
+        "本地 python -m http.server 启动后 plans.html 表格正确渲染 demo 数据且无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "Tab 最新方案与方案列表",
+      "description": "作为分析师，我希望在「最新方案」中优先看到最近更新条目，在「方案列表」中查看全部，以便提高效率。",
+      "acceptanceCriteria": [
+        "默认激活 Tab「最新方案」，展示按 updated_at 降序的前 LATEST_LIMIT 条（默认 10，CONFIG 可配）",
+        "点击「方案列表」展示全部记录，序号从 1 重新编号",
+        "Tab 激活态为蓝色文字+下划线，与参考图一致",
+        "切换 Tab 时清空行选与高亮状态",
+        "本地 python -m http.server 启动后切换 Tab 行为正确且无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "行选与底栏打开删除",
+      "description": "作为分析师，我希望选中一行后通过底栏打开或删除方案，以便与参考系统操作习惯一致。",
+      "acceptanceCriteria": [
+        "表格第一列为单选（勾选互斥），未选中时点击「打开」「删除」提示「请先选择方案」",
+        "选中且 status=tested 时点击「打开」跳转 index.html?simu_no={simu_no}",
+        "选中且 status=untested 或 failed 时点击「打开」提示「方案未测试，无法打开」",
+        "点击「删除」弹出确认框，确认后 Toast「请编辑 plans.csv 后刷新」，不写盘",
+        "底栏「打开」为蓝色主按钮，「删除」为红色危险按钮；底栏 sticky 可见",
+        "本地 python -m http.server 启动后底栏交互正确且无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "行内查看与删除图标",
+      "description": "作为分析师，我希望在表格行内直接查看或删除方案，与参考系统操作列一致。",
+      "acceptanceCriteria": [
+        "操作列含蓝色放大镜（查看）与红色垃圾桶（删除）圆形图标按钮",
+        "点击放大镜等同底栏「打开」逻辑；点击垃圾桶等同底栏「删除」逻辑",
+        "点击图标时自动选中该行并高亮当前行",
+        "图标点击阻止冒泡，不触发表格误选",
+        "本地 python -m http.server 启动后行内图标行为正确且无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "新建事件方案表单",
+      "description": "作为管理员，我希望在弹窗中填写事件名称、日期、时间、天气来创建方案，以便快速录入预测任务。",
+      "acceptanceCriteria": [
+        "点击新建卡片弹出表单：事件名称、日期、时间、天气（默认晴天）",
+        "提交后方案立即出现在列表，状态为未测试，并写入 localStorage",
+        "取消可关闭 Modal",
+        "本地 python -m http.server 启动后创建流程无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "表单字段：事件名称/日期/时间/天气；localStorage 持久化"
+    },
+    {
+      "id": "US-007",
+      "title": "面包屑与站内增删",
+      "description": "作为用户，我希望面包屑仅显示「事件预测」，并能在网页上直接新增、删除方案。",
+      "acceptanceCriteria": [
+        "顶栏仅展示「事件预测」",
+        "删除方案后列表立即更新，不再提示编辑 plans.csv",
+        "新增/删除通过 localStorage 持久化，刷新后仍保留",
+        "表格含天气列；空态提示点击 + 新建",
+        "Verify in browser: 增删与面包屑符合要求"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": "STORAGE_KEY pp803-plans-v1；删除即时生效"
+    }
+  ]
+}
