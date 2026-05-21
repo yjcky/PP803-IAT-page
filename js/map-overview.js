@@ -1,0 +1,195 @@
+/**
+ * V3 路网总览（第 1 屏）— 移植自 Traffic Evaluation System V3
+ * 供 plans.html 新建模式使用
+ */
+(function (global) {
+  const BASE_LINK_CSV = "data/base_link_info.csv";
+  const BATCH_SIZE = 200;
+
+  let map = null;
+  let linkLayer = null;
+  let baseLinks = [];
+  let polylineByLinkId = {};
+  let selectedLinkId = null;
+  let onLinkSelectCallback = null;
+
+  function parseCSV(text) {
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+    if (lines.length === 0) return [];
+    const headers = parseCSVLine(lines[0]);
+    return lines.slice(1).map((line) => {
+      const values = parseCSVLine(line);
+      const obj = {};
+      headers.forEach((h, i) => {
+        obj[h.trim()] = values[i] ? values[i].trim() : "";
+      });
+      return obj;
+    });
+  }
+
+  function parseCSVLine(line) {
+    const result = [];
+    let inQuotes = false;
+    let current = "";
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (ch === "," && !inQuotes) {
+        result.push(current);
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    result.push(current);
+    return result;
+  }
+
+  function parseWKT(wkt) {
+    const matches = wkt.match(/\(\(([^)]+)\)\)/);
+    if (!matches) return [];
+    const coordsStr = matches[1];
+    return coordsStr.split(",").map((p) => {
+      const [x, y] = p.trim().split(/\s+/).map(Number);
+      return [x, y];
+    });
+  }
+
+  async function loadCSV(url) {
+    const resp = await global.fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${url}`);
+    const text = await resp.text();
+    return parseCSV(text);
+  }
+
+  async function loadBaseLinks() {
+    const data = await loadCSV(BASE_LINK_CSV);
+    baseLinks = data
+      .map((row) => ({
+        link_id: parseInt(row.link_id, 10),
+        from_node: parseInt(row.from_node, 10),
+        to_node: parseInt(row.to_node, 10),
+        LENGTH2D: parseFloat(row.LENGTH2D),
+        NUMLANES: row.NUMLANES ? parseInt(row.NUMLANES, 10) : 0,
+        FREESPD: row.FREESPD ? parseFloat(row.FREESPD) : 0,
+        wkt_geom: row.wkt_geom,
+        coords: parseWKT(row.wkt_geom)
+      }))
+      .filter((link) => link.coords.length >= 2 && !isNaN(link.link_id));
+    return baseLinks.length;
+  }
+
+  function styleForLink(linkId) {
+    if (linkId === selectedLinkId) {
+      return { color: "#3366CC", weight: 5 };
+    }
+    return { color: "#555555", weight: 2 };
+  }
+
+  function applyLinkStyle(linkId) {
+    const pl = polylineByLinkId[linkId];
+    if (!pl) return;
+    const s = styleForLink(linkId);
+    pl.setStyle({ color: s.color, weight: s.weight });
+  }
+
+  function refreshAllStyles() {
+    Object.keys(polylineByLinkId).forEach((id) => applyLinkStyle(parseInt(id, 10)));
+  }
+
+  function selectLink(linkId) {
+    selectedLinkId = linkId;
+    refreshAllStyles();
+    if (typeof onLinkSelectCallback === "function") {
+      onLinkSelectCallback(linkId);
+    }
+  }
+
+  function drawLinksBatched(onProgress) {
+    return new Promise((resolve) => {
+      let index = 0;
+      const total = baseLinks.length;
+
+      function batch() {
+        const end = Math.min(index + BATCH_SIZE, total);
+        for (; index < end; index++) {
+          const link = baseLinks[index];
+          const latLngs = link.coords.map((p) => [p[1], p[0]]);
+          const pl = L.polyline(latLngs, styleForLink(link.link_id));
+          pl.linkId = link.link_id;
+          pl.on("click", () => selectLink(link.link_id));
+          linkLayer.addLayer(pl);
+          polylineByLinkId[link.link_id] = pl;
+        }
+        if (onProgress) onProgress(index, total);
+        if (index < total) {
+          requestAnimationFrame(batch);
+        } else {
+          resolve();
+        }
+      }
+      batch();
+    });
+  }
+
+  async function init(containerEl, options) {
+    if (!containerEl || typeof L === "undefined") {
+      throw new Error("Leaflet 未加载或地图容器不存在");
+    }
+    onLinkSelectCallback = options && options.onLinkSelect;
+
+    const count = await loadBaseLinks();
+    if (count === 0) throw new Error("路网数据为空");
+
+    const allCoords = baseLinks.flatMap((link) =>
+      link.coords.map((p) => [p[1], p[0]])
+    );
+    const bounds = L.latLngBounds(allCoords);
+
+    map = L.map(containerEl, {
+      crs: L.CRS.Simple,
+      minZoom: -5,
+      maxZoom: 10
+    });
+    linkLayer = L.layerGroup().addTo(map);
+    polylineByLinkId = {};
+    selectedLinkId = null;
+
+    await drawLinksBatched(options && options.onProgress);
+    map.fitBounds(bounds);
+    setTimeout(() => map.invalidateSize(), 100);
+
+    return count;
+  }
+
+  function destroy() {
+    if (map) {
+      map.remove();
+      map = null;
+    }
+    linkLayer = null;
+    baseLinks = [];
+    polylineByLinkId = {};
+    selectedLinkId = null;
+    onLinkSelectCallback = null;
+  }
+
+  function getSelectedLinkId() {
+    return selectedLinkId;
+  }
+
+  function clearSelection() {
+    selectedLinkId = null;
+    refreshAllStyles();
+  }
+
+  global.MapOverview = {
+    init,
+    destroy,
+    getSelectedLinkId,
+    clearSelection,
+    getBaseLinksCount: () => baseLinks.length
+  };
+})(window);

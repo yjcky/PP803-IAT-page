@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>事件预测 - 方案管理</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -107,12 +108,51 @@
     }
     .toast.show { display: block; }
     #loadStatus { display: none; }
+    .map-section { display: none; position: relative; }
+    body.view-create .page { max-width: none; padding: 12px 16px 16px; }
+    body.view-create .list-panel { display: none; }
+    body.view-create .map-section { display: block; }
+    body.view-create .footer-bar { display: none; }
+    body.view-create .modal-overlay { z-index: 250; }
+    #mapOverview {
+      width: 100%;
+      height: calc(100vh - 100px);
+      min-height: 70vh;
+      background: #e8e8e8;
+      border: 1px solid #d9d9d9;
+      border-radius: 4px;
+    }
+    .map-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 12px;
+    }
+    .map-toolbar .hint { font-size: 13px; color: #666; }
+    #mapLoadStatus {
+      display: none;
+      padding: 8px 12px;
+      margin-bottom: 8px;
+      font-size: 13px;
+      background: #e6f7ff;
+      border: 1px solid #91d5ff;
+      color: #0050b3;
+      border-radius: 4px;
+    }
+    #selectedLinkHint {
+      font-size: 13px;
+      color: #3366cc;
+      margin-top: 4px;
+      min-height: 18px;
+    }
   </style>
 </head>
-<body>
+<body class="view-list">
   <div class="page">
     <nav class="breadcrumb" id="breadcrumb"></nav>
 
+    <div class="list-panel" id="listPanel">
     <h2 class="section-title">新建方案</h2>
     <div class="new-plan-card" id="btnNewPlan" title="新建方案">
       <span class="plus">+</span>
@@ -149,6 +189,16 @@
         暂无方案，点击上方「+」新建事件方案
       </div>
     </div>
+    </div>
+
+    <div class="map-section" id="mapSection">
+      <div class="map-toolbar">
+        <span class="hint">路网总览 — 点击路段可选中（可选）</span>
+        <button type="button" class="btn btn-default" id="btnBackToList">返回列表</button>
+      </div>
+      <div id="mapLoadStatus">正在加载路网…</div>
+      <div id="mapOverview"></div>
+    </div>
   </div>
 
   <div class="footer-bar">
@@ -173,6 +223,7 @@
           <label><span class="req">*</span> 时间</label>
           <input type="time" id="inputEventTime" required />
         </div>
+        <div id="selectedLinkHint"></div>
         <div class="form-group">
           <label>天气</label>
           <select id="inputWeather">
@@ -193,6 +244,8 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+  <script src="js/map-overview.js"></script>
   <script>
     const CONFIG = {
       DATA_PATH: "data/plans.csv",
@@ -211,7 +264,7 @@
 
     const EXPORT_COLUMNS = [
       ...REQUIRED_COLUMNS,
-      "weather", "event_date", "event_time"
+      "weather", "event_date", "event_time", "link_id"
     ];
 
     const PLAN_TYPE_MAP = {
@@ -228,6 +281,7 @@
     let allPlans = [];
     let activeTab = "latest";
     let selectedPlanId = null;
+    let mapInitialized = false;
 
     function escapeHtml(str) {
       const d = document.createElement("div");
@@ -319,8 +373,59 @@
         result_file: row.result_file || `link_results_${row.simu_no}.csv`,
         weather: row.weather || "晴天",
         event_date: row.event_date || "",
-        event_time: row.event_time || ""
+        event_time: row.event_time || "",
+        link_id: row.link_id != null && row.link_id !== "" ? Number(row.link_id) : ""
       };
+    }
+
+    function updateSelectedLinkHint() {
+      const el = document.getElementById("selectedLinkHint");
+      if (!el) return;
+      const id = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
+      el.textContent = id != null ? `已选路段：${id}` : "未选择路段（可选，直接在地图上点击路段）";
+    }
+
+    async function enterCreateMode() {
+      document.body.classList.remove("view-list");
+      document.body.classList.add("view-create");
+      const loadEl = document.getElementById("mapLoadStatus");
+      loadEl.style.display = "block";
+      loadEl.textContent = "正在加载路网…";
+
+      try {
+        if (!mapInitialized) {
+          await MapOverview.init(document.getElementById("mapOverview"), {
+            onLinkSelect: () => updateSelectedLinkHint(),
+            onProgress: (done, total) => {
+              loadEl.textContent = `正在绘制路网 ${done}/${total}…`;
+            }
+          });
+          mapInitialized = true;
+        }
+        loadEl.style.display = "none";
+        openNewPlanModal();
+      } catch (e) {
+        loadEl.style.display = "block";
+        loadEl.textContent = "路网加载失败: " + (e.message || e);
+        console.error(e);
+        showToast("路网加载失败");
+      }
+    }
+
+    function exitCreateMode() {
+      closeNewPlanModal();
+      if (mapInitialized && typeof MapOverview !== "undefined") {
+        MapOverview.destroy();
+        mapInitialized = false;
+      }
+      document.body.classList.remove("view-create");
+      document.body.classList.add("view-list");
+      updateSelectedLinkHint();
+    }
+
+    function cancelCreateFlow() {
+      if (typeof MapOverview !== "undefined") MapOverview.clearSelection();
+      exitCreateMode();
     }
 
     function nextPlanId() {
@@ -351,6 +456,8 @@
 
     function openNewPlanModal() {
       resetNewPlanForm();
+      if (typeof MapOverview !== "undefined") MapOverview.clearSelection();
+      updateSelectedLinkHint();
       document.getElementById("modalNew").classList.add("show");
     }
 
@@ -368,6 +475,7 @@
         return;
       }
       const simuNo = nextSimuNo();
+      const linkId = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
       const plan = normalizePlan({
         plan_id: nextPlanId(),
         name,
@@ -381,11 +489,12 @@
         result_file: `link_results_${simuNo}.csv`,
         weather,
         event_date: eventDate,
-        event_time: eventTime
+        event_time: eventTime,
+        link_id: linkId != null ? linkId : ""
       });
       allPlans.push(plan);
       savePlansToStorage();
-      closeNewPlanModal();
+      exitCreateMode();
       clearSelection();
       renderTable();
       showToast("方案已创建");
@@ -418,7 +527,8 @@
           result_file: row.result_file,
           weather: row.weather || "晴天",
           event_date: row.event_date || "",
-          event_time: row.event_time || ""
+          event_time: row.event_time || "",
+          link_id: row.link_id != null && row.link_id !== "" ? Number(row.link_id) : ""
         }));
       }
       return rows;
@@ -605,14 +715,15 @@
       document.getElementById("btnOpen").addEventListener("click", () => openPlan(getSelectedPlan()));
       document.getElementById("btnDelete").addEventListener("click", () => deletePlan(getSelectedPlan()));
       document.getElementById("btnExport").addEventListener("click", exportPlansCsv);
-      document.getElementById("btnNewPlan").addEventListener("click", openNewPlanModal);
-      document.getElementById("btnModalCancel").addEventListener("click", closeNewPlanModal);
+      document.getElementById("btnNewPlan").addEventListener("click", () => enterCreateMode());
+      document.getElementById("btnBackToList").addEventListener("click", cancelCreateFlow);
+      document.getElementById("btnModalCancel").addEventListener("click", cancelCreateFlow);
       document.getElementById("formNewPlan").addEventListener("submit", (e) => {
         e.preventDefault();
         createPlanFromForm();
       });
       document.getElementById("modalNew").addEventListener("click", (e) => {
-        if (e.target.id === "modalNew") closeNewPlanModal();
+        if (e.target.id === "modalNew") cancelCreateFlow();
       });
     }
 
