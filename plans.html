@@ -128,6 +128,69 @@
     body.view-create .list-panel { display: none; }
     body.view-create .map-section { display: block; }
     body.view-create .footer-bar { display: none; }
+    .map-layout {
+      display: none;
+      gap: 12px;
+      align-items: stretch;
+      min-height: calc(100vh - 100px);
+    }
+    body.view-create .map-layout {
+      display: flex;
+    }
+    .map-layout #mapOverview {
+      flex: 1;
+      min-width: 0;
+      width: auto;
+      height: calc(100vh - 100px);
+      min-height: 70vh;
+      background: #e8e8e8;
+      border: 1px solid #d9d9d9;
+      border-radius: 4px;
+    }
+    .link-info-panel {
+      display: none;
+      width: 360px;
+      max-width: 30%;
+      min-width: 280px;
+      flex-shrink: 0;
+      background: #fff;
+      border: 1px solid #d9d9d9;
+      border-radius: 4px;
+      padding: 16px;
+      overflow-y: auto;
+      max-height: calc(100vh - 100px);
+    }
+    body.view-create .link-info-panel { display: block; }
+    .link-info-panel h3 {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 0 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .link-info-panel .info-section + .info-section { margin-top: 20px; }
+    .link-info-panel dl { margin: 0; }
+    .link-info-panel .info-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      padding: 6px 0;
+      border-bottom: 1px solid #fafafa;
+    }
+    .link-info-panel .info-row dt { color: #666; flex-shrink: 0; }
+    .link-info-panel .info-row dd {
+      margin: 0;
+      text-align: right;
+      color: #333;
+      word-break: break-word;
+    }
+    .link-info-panel .info-placeholder {
+      font-size: 13px;
+      color: #999;
+      line-height: 1.6;
+      margin: 0;
+    }
     #mapOverview {
       width: 100%;
       height: calc(100vh - 100px);
@@ -270,7 +333,21 @@
         <button type="button" class="btn btn-default" id="btnBackToList">返回列表</button>
       </div>
       <div id="mapLoadStatus">正在加载路网…</div>
-      <div id="mapOverview"></div>
+      <div class="map-layout" id="mapLayout">
+        <div id="mapOverview"></div>
+        <aside id="linkInfoPanel" class="link-info-panel" aria-label="方案与道路信息">
+          <section class="info-section">
+            <h3>方案基本信息</h3>
+            <dl id="planInfoDl"></dl>
+          </section>
+          <section class="info-section">
+            <h3>道路基本信息</h3>
+            <dl id="roadInfoDl">
+              <p class="info-placeholder">请点击地图路段查看道路信息</p>
+            </dl>
+          </section>
+        </aside>
+      </div>
     </div>
   </div>
 
@@ -382,6 +459,7 @@
     /** 未创建方案前的路段措施（创建时按 simu_no 写入 allLinkMeasures） */
     let pendingLinkMeasures = [];
     let linkPopupSaveCommitted = false;
+    let mapResizeHandlerBound = false;
 
     function escapeHtml(str) {
       const d = document.createElement("div");
@@ -645,6 +723,125 @@
       return `路段 ${link.link_id}（节点 ${link.from_node} → ${link.to_node}）`;
     }
 
+    function formatLevelName(level) {
+      if (!level) return "—";
+      return LEVEL_NAME[level] || `等级 ${level}`;
+    }
+
+    function formatClosedLanes(measure) {
+      if (!measure || !measure.is_prohibited) return "无";
+      const pl = measure.prohibited_lanes;
+      return pl != null && String(pl).trim() !== "" ? String(pl).trim() : "—";
+    }
+
+    function renderInfoRow(label, value) {
+      return `<div class="info-row"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
+    }
+
+    function getPlanContextForPanel() {
+      if (mapEditingSimuNo != null) {
+        const plan = allPlans.find((p) => p.simu_no === mapEditingSimuNo);
+        if (plan) {
+          return {
+            name: plan.name,
+            plan_type: PLAN_TYPE_MAP[plan.plan_type] || plan.plan_type,
+            weather: plan.weather || "晴天",
+            event_date: plan.event_date || "—",
+            event_time: (plan.event_time || "").slice(0, 5) || "—",
+            base_plan_name: plan.base_plan_name || CONFIG.defaultBasePlan
+          };
+        }
+      }
+      const nameEl = document.getElementById("inputEventName");
+      if (!nameEl) return null;
+      const name = nameEl.value.trim();
+      return {
+        name: name || "待创建方案",
+        plan_type: PLAN_TYPE_MAP.event_impact,
+        weather: document.getElementById("inputWeather")?.value || "晴天",
+        event_date: document.getElementById("inputEventDate")?.value || "—",
+        event_time: (document.getElementById("inputEventTime")?.value || "").slice(0, 5) || "—",
+        base_plan_name: CONFIG.defaultBasePlan
+      };
+    }
+
+    function renderPlanInfoSection() {
+      const planDl = document.getElementById("planInfoDl");
+      if (!planDl) return;
+      const ctx = getPlanContextForPanel();
+      if (!ctx) {
+        planDl.innerHTML = renderInfoRow("方案名称", "待创建方案");
+        return;
+      }
+      planDl.innerHTML = [
+        ["方案名称", ctx.name],
+        ["方案类型", ctx.plan_type],
+        ["天气", ctx.weather],
+        ["事件日期", ctx.event_date],
+        ["事件时间", ctx.event_time],
+        ["基础方案", ctx.base_plan_name]
+      ].map(([k, v]) => renderInfoRow(k, v)).join("");
+    }
+
+    function renderRoadInfoSection(linkId) {
+      const roadDl = document.getElementById("roadInfoDl");
+      if (!roadDl) return;
+      if (linkId == null) {
+        roadDl.innerHTML = '<p class="info-placeholder">请点击地图路段查看道路信息</p>';
+        return;
+      }
+      const link = typeof MapOverview !== "undefined" ? MapOverview.getLinkById(linkId) : null;
+      if (!link) {
+        roadDl.innerHTML = '<p class="info-placeholder">路段数据未找到</p>';
+        return;
+      }
+      const measure = getSavedMeasureForLink(linkId);
+      roadDl.innerHTML = [
+        ["道路名称", formatRoadName(link)],
+        ["道路等级", formatLevelName(link.LEVEL)],
+        ["当前车道数", link.NUMLANES ? String(link.NUMLANES) : "—"],
+        ["封闭车道", formatClosedLanes(measure)]
+      ].map(([k, v]) => renderInfoRow(k, v)).join("");
+    }
+
+    function updateLinkInfoPanel(linkId) {
+      if (!document.body.classList.contains("view-create")) return;
+      renderPlanInfoSection();
+      renderRoadInfoSection(linkId);
+    }
+
+    function scheduleMapInvalidate() {
+      if (typeof MapOverview === "undefined") return;
+      const m = MapOverview.getMap();
+      if (m) setTimeout(() => m.invalidateSize(), 80);
+    }
+
+    function bindMapLayoutResize() {
+      if (mapResizeHandlerBound) return;
+      mapResizeHandlerBound = true;
+      window.addEventListener("resize", scheduleMapInvalidate);
+    }
+
+    function unbindMapLayoutResize() {
+      if (!mapResizeHandlerBound) return;
+      mapResizeHandlerBound = false;
+      window.removeEventListener("resize", scheduleMapInvalidate);
+    }
+
+    function bindPlanFormPanelRefresh() {
+      ["inputEventName", "inputEventDate", "inputEventTime", "inputWeather"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el || el.dataset.panelBound) return;
+        el.dataset.panelBound = "1";
+        const refresh = () => {
+          const sel = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
+          updateLinkInfoPanel(sel);
+        };
+        el.addEventListener("input", refresh);
+        el.addEventListener("change", refresh);
+      });
+    }
+
     function getSavedMeasureForLink(linkId) {
       const list = getMeasuresList();
       const found = list.find((m) => m.link_id === linkId);
@@ -823,6 +1020,7 @@
         upsertMeasure(measure);
         refreshMeasureVisual();
         MapOverview.closeLinkPopup();
+        updateLinkInfoPanel(linkId);
         updateSelectedLinkHint();
         showToast(mapEditingSimuNo != null ? "已保存" : "已记录，创建方案时将一并保存");
       });
@@ -834,6 +1032,7 @@
         refreshMeasureVisual();
         MapOverview.clearSelection();
         MapOverview.closeLinkPopup();
+        updateLinkInfoPanel(null);
         updateSelectedLinkHint();
         showToast("已删除该路段配置");
       });
@@ -871,6 +1070,10 @@
       if (modalEl) modalEl.textContent = modalText;
       const mapEl = document.getElementById("mapSelectedLinkHint");
       if (!mapEl) return;
+      if (document.body.classList.contains("view-create") && id != null) {
+        mapEl.textContent = `已选路段：${id}`;
+        return;
+      }
       const plan = mapEditingSimuNo != null
         ? allPlans.find((p) => p.simu_no === mapEditingSimuNo) : null;
       const planLabel = plan ? `「${plan.name}」` : "";
@@ -896,9 +1099,12 @@
 
       try {
         const onLinkClick = (linkId, latLng) => {
+          updateLinkInfoPanel(linkId);
           openLinkMeasurePopup(linkId, latLng);
           updateSelectedLinkHint();
         };
+        bindMapLayoutResize();
+        bindPlanFormPanelRefresh();
         if (!mapInitialized) {
           await MapOverview.init(document.getElementById("mapOverview"), {
             onLinkSelect: onLinkClick,
@@ -911,6 +1117,8 @@
           MapOverview.setOnLinkSelect(onLinkClick);
         }
         loadEl.style.display = "none";
+        scheduleMapInvalidate();
+        updateLinkInfoPanel(null);
         openNewPlanModal();
       } catch (e) {
         loadEl.style.display = "block";
@@ -923,6 +1131,7 @@
     function exitCreateMode() {
       closeNewPlanModal();
       closeLinkMeasurePopup();
+      unbindMapLayoutResize();
       mapEditingSimuNo = null;
       pendingLinkMeasures = [];
       if (mapInitialized && typeof MapOverview !== "undefined") {
@@ -972,6 +1181,7 @@
       if (typeof MapOverview !== "undefined") MapOverview.clearSelection();
       closeLinkMeasurePopup();
       pendingLinkMeasures = [];
+      updateLinkInfoPanel(null);
       updateSelectedLinkHint();
       document.getElementById("modalNew").classList.add("show");
     }
@@ -1021,6 +1231,8 @@
       closeNewPlanModal();
       refreshMeasureVisual();
       renderTable();
+      const selId = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
+      updateLinkInfoPanel(selId);
       updateSelectedLinkHint();
       showToast("方案已创建，可继续在地图上点选路段");
     }

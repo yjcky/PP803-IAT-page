@@ -6,7 +6,8 @@
 - 静态演示：初始数据 `data/*.csv`；方案增删改用 `localStorage`（`pp803-plans-v1`）；导出 CSV 手动覆盖 `data/plans.csv`
 - 新建模式：`body.view-create` + `js/map-overview.js`（V3 parseWKT 原样移植）；`MapOverview.init/destroy`
 - 点「+」→ `enterCreateMode()` → 加载路网 → 弹窗；取消/创建 → `exitCreateMode()`
-- 路段措施：Leaflet `link-measure-popup` 锚点弹窗；字段 `is_prohibited`/`prohibited_lane_count`/`has_congestion_fee`/`fee_amount`；每方案单路段覆盖
+- 路段措施：Leaflet `link-measure-popup` 锚点弹窗；`link_measures` 表 `prohibited_lanes` 等；按 simu_no+link_id 多条
+- 路网页右栏：`#linkInfoPanel` + `updateLinkInfoPanel(linkId)`；方案/道路只读；与弹窗并存；`scheduleMapInvalidate` on resize
 
 ---
 
@@ -80,3 +81,28 @@
 ## 2026-05-22 — US-005 — 导出 CSV 与数据文档
 
 - 导出 0/1 列；DATA_CSV.md 字段对照表
+
+## 2026-05-22 — US-001 — 路网页右侧分栏布局
+
+- `#mapLayout` flex；`#linkInfoPanel` 360px；`scheduleMapInvalidate` + resize 监听
+- Learnings: 列表页靠 `.map-section { display:none }` 隐藏右栏
+
+## 2026-05-22 — US-002 — 方案基本信息只读展示
+
+- `getPlanContextForPanel` / `renderPlanInfoSection`；表单 input 联动刷新
+
+## 2026-05-22 — US-003 — 道路基本信息展示
+
+- `renderRoadInfoSection`；LEVEL_NAME、formatClosedLanes；点击路段更新右栏
+
+## 2026-05-22 — US-004 — 与地图弹窗并存及保存同步
+
+- 保存/删除后 `updateLinkInfoPanel`；弹窗逻辑未改
+
+## 2026-05-22 — US-005 — 路段选中视觉反馈
+
+- 复用 `selectLink` 蓝色加粗，无新增代码
+
+## 2026-05-22 — US-006 — 工具栏文案收敛
+
+- `updateSelectedLinkHint`：view-create 且有选中路段时仅显示 `已选路段：{id}`

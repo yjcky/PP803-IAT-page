@@ -1,90 +1,103 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/link-segment-popup",
-  "description": "路段点选地图锚点弹窗：禁行/拥堵费配置、保存删除与 plans.csv 扩列导出",
+  "branchName": "ralph/map-link-info-panel",
+  "description": "路网页右侧固定信息栏：方案基本信息与道路基本信息只读展示，与地图锚点弹窗并存",
   "userStories": [
     {
       "id": "US-001",
-      "title": "路段锚点弹窗",
-      "description": "作为分析师，我希望点击路段后弹窗出现在该路段旁边，以便对照地理位置填写参数。",
+      "title": "路网页右侧分栏布局",
+      "description": "作为分析师，我希望路网页地图右侧有固定信息栏，以便对照地图阅读方案与道路信息而不随地图平移。",
       "acceptanceCriteria": [
-        "新建模式下点击路段时弹窗锚定在该路段附近（Leaflet popup 或等效），不再使用右侧固定 #linkDetailPanel 作为主交互",
-        "弹窗标题至少含 link_id，推荐格式：路段 {id}（节点 A → B）",
-        "点击弹窗 × 或地图其他区域关闭时丢弃未点保存的表单修改，不写入 localStorage，且不弹出确认框",
-        "地图缩放/平移时弹窗随 Leaflet 更新位置或关闭，无错位",
-        "js/map-overview.js 的 selectLink 向回调传入 latLng 或折线中点坐标",
-        "移除或隐藏 #linkDetailPanel 固定侧栏交互",
-        "本地 python -m http.server 启动后完整操作无控制台报错"
+        "view-create 模式下 #mapLayout 内 #mapOverview 与 #linkInfoPanel 并排，右栏在地图右侧",
+        "视口宽度 ≥ 1024px 时右栏宽约 25%–30% 或固定 360px，地图占剩余空间",
+        "进入 view-create 或窗口 resize 后调用 MapOverview/map.invalidateSize()，地图无错位",
+        "view-list 列表页不显示 #linkInfoPanel",
+        "右栏为页面布局非 Leaflet 浮层；地图弹窗 z-index 仍高于路网",
+        "本地 python -m http.server 启动后路网页布局无控制台报错"
       ],
       "priority": 1,
       "passes": true,
-      "notes": "Leaflet link-measure-popup + showPopup(latLng)"
+      "notes": "map-layout flex + linkInfoPanel 360px"
     },
     {
       "id": "US-002",
-      "title": "禁行与拥堵费表单",
-      "description": "作为分析师，我希望在弹窗中选择是否禁行、填写禁行车道数，并配置是否收取拥堵费及金额，以便表达事件占道与拥堵费政策。",
+      "title": "方案基本信息只读展示",
+      "description": "作为分析师，我希望右侧栏顶部始终看到当前方案摘要，以便确认正在编辑哪一事件方案。",
       "acceptanceCriteria": [
-        "弹窗含：是否禁行（是/否）、禁行几条车道（数字，默认 1）",
-        "是否禁行为否时禁行车道数输入禁用或隐藏",
-        "是否禁行为是时禁行车道数必填，整数 ≥ 1 且 ≤ 该路段 NUMLANES",
-        "弹窗含：是否收取拥堵费（是/否）、费用是多少（数字）",
-        "是否收取拥堵费为否时费用输入禁用或隐藏",
-        "是否收取拥堵费为是时费用必填且 ≥ 0",
-        "plan 对象含 is_prohibited、prohibited_lane_count、has_congestion_fee、fee_amount 字段",
-        "EXPORT_COLUMNS 扩列 is_prohibited、prohibited_lane_count、has_congestion_fee、fee_amount；closed_lanes 列保留但新保存不写",
-        "本地 python -m http.server 启动后表单联动无控制台报错"
+        "右栏「方案基本信息」区只读展示：方案名称、方案类型（中文）、天气、事件日期、事件时间、基础方案",
+        "plan_type 使用 PLAN_TYPE_MAP 映射；日期 YYYY-MM-DD、时间 HH:mm",
+        "mapEditingSimuNo 有值时字段来自 allPlans 对应行（name/plan_type/weather/event_date/event_time/base_plan_name）",
+        "未创建方案时（mapEditingSimuNo 为 null）显示表单草稿（inputEventName 等）或「待创建方案」占位，不报错",
+        "方案区无编辑控件，文本经 escapeHtml 输出",
+        "enterCreateMode / openPlanOnMap 进入路网页时刷新方案区",
+        "本地 python -m http.server 启动后方案区展示无控制台报错"
       ],
       "priority": 2,
       "passes": true,
-      "notes": "弹窗内单选+数字联动"
+      "notes": "getPlanContextForPanel + renderPlanInfoSection"
     },
     {
       "id": "US-003",
-      "title": "保存与删除",
-      "description": "作为分析师，我希望点击保存将路段配置写入当前方案，点击删除可清除该路段配置，以便管理措施。",
+      "title": "道路基本信息展示",
+      "description": "作为分析师，我希望点击路段后右侧栏展示该道路静态属性与封闭车道，以便快速核对路网数据与已配置措施。",
       "acceptanceCriteria": [
-        "已创建方案时点击保存将 US-002 字段写入该方案并 savePlansToStorage()，Toast 已保存",
-        "未创建方案时点击保存写入 pendingLinkSelection，Toast 已记录创建方案时将一并保存",
-        "点击删除清空当前方案或 pending 中路段措施字段，关闭弹窗，地图路段恢复默认样式",
-        "删除后再次点击同路段表单为默认空值",
-        "保存校验失败（如禁行车道数 > NUMLANES）时不写入并 Toast 提示",
-        "同方案点选路段 B 并保存时覆盖路段 A 配置，仅保留一个 link_id",
-        "不改变列表页表格、批量操作、新建弹窗等其他 UI 行为",
-        "本地 python -m http.server 启动后保存删除流程无控制台报错"
+        "点击路段后右栏「道路基本信息」含：道路名称、道路等级、当前车道数、封闭车道",
+        "道路名称格式：路段 {link_id}（节点 {from_node} → {to_node}），复用 formatRoadName",
+        "道路等级：base_link_info.LEVEL 经 LEVEL_NAME 映射；缺失显示 —",
+        "当前车道数：base_link_info.NUMLANES；缺失显示 —",
+        "封闭车道：当前方案下 prohibited_lanes；is_prohibited 为否或空时显示 无 或 —",
+        "未点击路段时道路区显示请点击地图路段查看道路信息 引导文案",
+        "MapOverview.init onLinkSelect 回调中调用 updateLinkInfoPanel(linkId)",
+        "js/map-overview.js 提供 getLinkById(linkId) 或等价查询 LEVEL/NUMLANES",
+        "本地 python -m http.server 启动后点选路段右栏更新无控制台报错"
       ],
       "priority": 3,
       "passes": true,
-      "notes": "writeMeasureToPlan / clearEditingMeasure"
+      "notes": "renderRoadInfoSection + onLinkClick"
     },
     {
       "id": "US-004",
-      "title": "地图禁行视觉反馈",
-      "description": "作为演示人员，我希望已配置禁行的路段在地图上有明显标记，以便观众识别。",
+      "title": "与地图弹窗并存及保存同步",
+      "description": "作为分析师，我希望右侧只看信息、弹窗继续改措施，保存或删除后右栏封闭车道立即同步。",
       "acceptanceCriteria": [
-        "路段已保存且 is_prohibited 为真时显示禁行样式（红色加粗或中点禁行图标）",
-        "删除该路段措施后样式恢复默认灰色路段",
-        "仅对已配置路段加 marker 或改样式，不触发全路网重绘",
-        "本地 python -m http.server 启动后视觉反馈无控制台报错"
+        "点击路段时地图锚点弹窗仍按 buildLinkPopupHtml + MapOverview.showPopup 打开",
+        "点击路段时右栏道路信息与弹窗同时更新",
+        "弹窗保存成功后 100ms 内右栏封闭车道等字段刷新，无需再次点击路段",
+        "弹窗删除成功后右栏封闭车道同步为无/—",
+        "bindLinkPopupEvents 保存/删除成功回调末尾调用 updateLinkInfoPanel(linkId)",
+        "关闭弹窗未保存时右栏仍显示该路段已保存的只读数据（非弹窗草稿）",
+        "右栏 MVP 不含禁行/拥堵费表单与保存删除按钮",
+        "本地 python -m http.server 启动后弹窗与右栏联动无控制台报错"
       ],
       "priority": 4,
       "passes": true,
-      "notes": "setProhibitedLink + ⛔ marker"
+      "notes": "保存/删除后 updateLinkInfoPanel"
     },
     {
       "id": "US-005",
-      "title": "导出 CSV 与数据文档",
-      "description": "作为维护人员，我希望导出 CSV 能带上路段措施字段，并能在文档中找到字段说明，以便手动更新 data/。",
+      "title": "路段选中视觉反馈",
+      "description": "作为分析师，我希望当前在右栏展示的路段在地图上有高亮，以便确认选中对象。",
       "acceptanceCriteria": [
-        "点击导出 CSV 下载文件含 link_id、is_prohibited、prohibited_lane_count、has_congestion_fee、fee_amount 列",
-        "导出文件保留 closed_lanes 表头且新数据该列为空以兼容旧文件",
-        "docs/DATA_CSV.md 更新 plans.csv 扩列字段说明及与弹窗字段对照",
-        "不引入 dev_server 或后端写盘",
-        "本地 python -m http.server 启动后导出无控制台报错"
+        "点击路段更新右栏时该路段保持 selectLink 蓝色加粗高亮",
+        "切换路段时仅一条路段为选中高亮",
+        "不重复实现高亮逻辑，复用 js/map-overview.js selectLink",
+        "本地 python -m http.server 启动后高亮行为无控制台报错"
       ],
       "priority": 5,
       "passes": true,
-      "notes": "plansToCsv 0/1 列 + DATA_CSV.md"
+      "notes": "复用既有 selectLink 高亮"
+    },
+    {
+      "id": "US-006",
+      "title": "工具栏文案收敛",
+      "description": "作为分析师，我希望地图上方提示不与右栏道路名称完全重复。",
+      "acceptanceCriteria": [
+        "右栏已展示道路名称时 #mapSelectedLinkHint 精简为 已选路段 {link_id} 或隐藏（二选一）",
+        "本地 python -m http.server 启动后工具栏无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "view-create 且有选中路段时显示 已选路段：id"
     }
   ]
 }

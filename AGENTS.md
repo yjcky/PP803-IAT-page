@@ -17,5 +17,6 @@
 ## 前端
 
 - 地图：Leaflet 1.7.1 + `js/map-overview.js`（V3 `parseWKT` 原样移植）
-- 路段措施：`MapOverview.showPopup` + `.link-measure-popup`；`plans.csv` 扩列 `is_prohibited` 等
+- 路段措施：`MapOverview.showPopup` + `.link-measure-popup`；`link_measures.csv` 字段 `prohibited_lanes` 等
+- 路网页右栏：`#linkInfoPanel` 只读展示方案/道路信息（`updateLinkInfoPanel`）；与地图弹窗并存
 - 弹窗/面板 `z-index` 须高于 Leaflet pane（约 2000+）

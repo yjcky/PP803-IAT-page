@@ -298,10 +298,15 @@
     onLinkSelectCallback = callback;
   }
 
+  function invalidateMapSize() {
+    if (map) setTimeout(() => map.invalidateSize(), 80);
+  }
+
   global.MapOverview = {
     init,
     destroy,
     getMap,
+    invalidateMapSize,
     getSelectedLinkId,
     getLinkById,
     getLatLngForLink,
