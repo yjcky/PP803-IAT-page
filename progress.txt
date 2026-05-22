@@ -3,9 +3,10 @@
 - 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
 - CSV 数据：`data/plans.csv`，回退 `demo/data/plans.csv`；路网 `data/base_link_info.csv`
 - CONFIG 常量位于 `plans.html` 内联脚本顶部
-- 方案增删改持久化：`localStorage` 键 `pp803-plans-v1`（优先于 CSV）；清空缓存可恢复 CSV 初始数据
+- 静态演示：初始数据 `data/*.csv`；方案增删改用 `localStorage`（`pp803-plans-v1`）；导出 CSV 手动覆盖 `data/plans.csv`
 - 新建模式：`body.view-create` + `js/map-overview.js`（V3 parseWKT 原样移植）；`MapOverview.init/destroy`
 - 点「+」→ `enterCreateMode()` → 加载路网 → 弹窗；取消/创建 → `exitCreateMode()`
+- 路段措施：Leaflet `link-measure-popup` 锚点弹窗；字段 `is_prohibited`/`prohibited_lane_count`/`has_congestion_fee`/`fee_amount`；每方案单路段覆盖
 
 ---
 
@@ -59,3 +60,23 @@
 ## 2026-05-20 — US-005 — 地图点选影响路段
 
 - 点击路段蓝色高亮；plan.link_id；导出 CSV 含 link_id
+
+## 2026-05-22 — US-001 — 路段锚点弹窗
+
+- Leaflet Popup 替代右侧 #linkDetailPanel；关闭未保存即丢弃
+
+## 2026-05-22 — US-002 — 禁行与拥堵费表单
+
+- 弹窗内是否禁行/车道数/拥堵费/费用；plans 扩列
+
+## 2026-05-22 — US-003 — 保存与删除
+
+- 保存/删除写 localStorage；新路段覆盖旧配置
+
+## 2026-05-22 — US-004 — 地图禁行视觉反馈
+
+- 禁行路段红色加粗 + ⛔ marker
+
+## 2026-05-22 — US-005 — 导出 CSV 与数据文档
+
+- 导出 0/1 列；DATA_CSV.md 字段对照表

@@ -1,87 +1,90 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/plans-v3-map-create",
-  "description": "plans.html 新建模式集成 V3 路网总览：点击 + 全屏地图与居中新建弹窗同页展示",
+  "branchName": "ralph/link-segment-popup",
+  "description": "路段点选地图锚点弹窗：禁行/拥堵费配置、保存删除与 plans.csv 扩列导出",
   "userStories": [
     {
       "id": "US-001",
-      "title": "新建模式布局与切换",
-      "description": "作为分析师，我希望点击「+」后页面切换到路网总览并弹出新建表单，以便在地图背景下创建方案。",
+      "title": "路段锚点弹窗",
+      "description": "作为分析师，我希望点击路段后弹窗出现在该路段旁边，以便对照地理位置填写参数。",
       "acceptanceCriteria": [
-        "body 使用 view-list / view-create 状态类切换列表与新建模式",
-        "点击 + 卡片时隐藏表格、Tab、新建卡片区，显示 #mapOverview 且高度不少于主内容区 70vh",
-        "进入新建模式时 modalNew 自动添加 show 类打开弹窗",
-        "取消或创建成功后恢复列表视图，地图容器隐藏且 map.remove() 卸载实例",
-        "view-create 模式下底栏 footer-bar 隐藏",
-        "本地 python -m http.server 启动后切换视图无控制台报错"
+        "新建模式下点击路段时弹窗锚定在该路段附近（Leaflet popup 或等效），不再使用右侧固定 #linkDetailPanel 作为主交互",
+        "弹窗标题至少含 link_id，推荐格式：路段 {id}（节点 A → B）",
+        "点击弹窗 × 或地图其他区域关闭时丢弃未点保存的表单修改，不写入 localStorage，且不弹出确认框",
+        "地图缩放/平移时弹窗随 Leaflet 更新位置或关闭，无错位",
+        "js/map-overview.js 的 selectLink 向回调传入 latLng 或折线中点坐标",
+        "移除或隐藏 #linkDetailPanel 固定侧栏交互",
+        "本地 python -m http.server 启动后完整操作无控制台报错"
       ],
       "priority": 1,
       "passes": true,
-      "notes": "view-list/view-create + list-panel/map-section"
+      "notes": "Leaflet link-measure-popup + showPopup(latLng)"
     },
     {
       "id": "US-002",
-      "title": "加载路网并绘制总览图",
-      "description": "作为分析师，我希望在新建模式下看到完整路网，以便理解道路网络空间范围。",
+      "title": "禁行与拥堵费表单",
+      "description": "作为分析师，我希望在弹窗中选择是否禁行、填写禁行车道数，并配置是否收取拥堵费及金额，以便表达事件占道与拥堵费政策。",
       "acceptanceCriteria": [
-        "plans.html 引入 Leaflet 1.7.1 CDN",
-        "新增 js/map-overview.js（或等价模块）从 V3 原样移植 parseCSV、parseCSVLine、parseWKT、loadBaseLinks",
-        "fetch 路径为 data/base_link_info.csv，解析 link_id、LENGTH2D、NUMLANES、FREESPD、wkt_geom",
-        "parseWKT 不修改，直接复用 V3 实现；仅当抽样路段异常时再修复",
-        "进入新建模式后绘制全部路段灰色折线 #555 线宽 2，地图使用 L.CRS.Simple",
-        "路段数大于 1000 时显示加载提示或在 10s 内完成绘制（允许 requestAnimationFrame 分批）",
-        "地图支持缩放与平移；退出新建模式时销毁 LayerGroup 与 map 实例",
-        "本地 python -m http.server 启动后进入新建模式无控制台报错"
+        "弹窗含：是否禁行（是/否）、禁行几条车道（数字，默认 1）",
+        "是否禁行为否时禁行车道数输入禁用或隐藏",
+        "是否禁行为是时禁行车道数必填，整数 ≥ 1 且 ≤ 该路段 NUMLANES",
+        "弹窗含：是否收取拥堵费（是/否）、费用是多少（数字）",
+        "是否收取拥堵费为否时费用输入禁用或隐藏",
+        "是否收取拥堵费为是时费用必填且 ≥ 0",
+        "plan 对象含 is_prohibited、prohibited_lane_count、has_congestion_fee、fee_amount 字段",
+        "EXPORT_COLUMNS 扩列 is_prohibited、prohibited_lane_count、has_congestion_fee、fee_amount；closed_lanes 列保留但新保存不写",
+        "本地 python -m http.server 启动后表单联动无控制台报错"
       ],
       "priority": 2,
       "passes": true,
-      "notes": "MapOverview 分批 BATCH_SIZE=200"
+      "notes": "弹窗内单选+数字联动"
     },
     {
       "id": "US-003",
-      "title": "新建弹窗与创建流程联动",
-      "description": "作为分析师，我希望在地图背景下仍用现有表单创建方案，创建或取消后正确退出新建模式。",
+      "title": "保存与删除",
+      "description": "作为分析师，我希望点击保存将路段配置写入当前方案，点击删除可清除该路段配置，以便管理措施。",
       "acceptanceCriteria": [
-        "btnNewPlan 点击顺序为 enterCreateMode() 再 openNewPlanModal()",
-        "弹窗保留字段：事件名称、日期、时间、天气默认晴天",
-        "createPlanFromForm 成功末尾调用 exitCreateMode() 并刷新表格与 Toast",
-        "btnModalCancel 与表单取消路径调用 closeNewPlanModal() 与 exitCreateMode() 且不新增方案",
-        "modal 遮罩点击关闭时同样退出新建模式",
-        "本地 python -m http.server 启动后完整创建与取消流程无控制台报错"
+        "已创建方案时点击保存将 US-002 字段写入该方案并 savePlansToStorage()，Toast 已保存",
+        "未创建方案时点击保存写入 pendingLinkSelection，Toast 已记录创建方案时将一并保存",
+        "点击删除清空当前方案或 pending 中路段措施字段，关闭弹窗，地图路段恢复默认样式",
+        "删除后再次点击同路段表单为默认空值",
+        "保存校验失败（如禁行车道数 > NUMLANES）时不写入并 Toast 提示",
+        "同方案点选路段 B 并保存时覆盖路段 A 配置，仅保留一个 link_id",
+        "不改变列表页表格、批量操作、新建弹窗等其他 UI 行为",
+        "本地 python -m http.server 启动后保存删除流程无控制台报错"
       ],
       "priority": 3,
       "passes": true,
-      "notes": "cancelCreateFlow 统一取消"
+      "notes": "writeMeasureToPlan / clearEditingMeasure"
     },
     {
       "id": "US-004",
-      "title": "返回列表按钮",
-      "description": "作为用户，我希望在新建模式中能明确返回方案列表，而不必刷新页面。",
+      "title": "地图禁行视觉反馈",
+      "description": "作为演示人员，我希望已配置禁行的路段在地图上有明显标记，以便观众识别。",
       "acceptanceCriteria": [
-        "view-create 模式下地图区域上方或面包屑旁显示「返回列表」按钮",
-        "点击返回列表等同取消：关闭弹窗、exitCreateMode()、不保存方案",
-        "面包屑仍仅显示「事件预测」",
-        "本地 python -m http.server 启动后返回列表行为正确且无控制台报错"
+        "路段已保存且 is_prohibited 为真时显示禁行样式（红色加粗或中点禁行图标）",
+        "删除该路段措施后样式恢复默认灰色路段",
+        "仅对已配置路段加 marker 或改样式，不触发全路网重绘",
+        "本地 python -m http.server 启动后视觉反馈无控制台报错"
       ],
       "priority": 4,
       "passes": true,
-      "notes": "btnBackToList"
+      "notes": "setProhibitedLink + ⛔ marker"
     },
     {
       "id": "US-005",
-      "title": "地图点选影响路段",
-      "description": "作为分析师，我希望在新建时点击地图路段记录 LINK_ID，以便方案关联具体道路。",
+      "title": "导出 CSV 与数据文档",
+      "description": "作为维护人员，我希望导出 CSV 能带上路段措施字段，并能在文档中找到字段说明，以便手动更新 data/。",
       "acceptanceCriteria": [
-        "新建模式下点击折线可选中路段，样式变为蓝色加粗",
-        "弹窗内显示已选路段 link_id；再次点击其他路段可改选",
-        "createPlanFromForm 写入 plan.link_id；未点选时 link_id 为空仍允许创建",
-        "plansToCsv 与 EXPORT_COLUMNS 增加 link_id 列",
-        "localStorage 持久化包含 link_id 字段",
-        "本地 python -m http.server 启动后点选与创建无控制台报错"
+        "点击导出 CSV 下载文件含 link_id、is_prohibited、prohibited_lane_count、has_congestion_fee、fee_amount 列",
+        "导出文件保留 closed_lanes 表头且新数据该列为空以兼容旧文件",
+        "docs/DATA_CSV.md 更新 plans.csv 扩列字段说明及与弹窗字段对照",
+        "不引入 dev_server 或后端写盘",
+        "本地 python -m http.server 启动后导出无控制台报错"
       ],
       "priority": 5,
       "passes": true,
-      "notes": "selectedLinkHint + EXPORT link_id"
+      "notes": "plansToCsv 0/1 列 + DATA_CSV.md"
     }
   ]
 }

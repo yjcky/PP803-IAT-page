@@ -6,6 +6,16 @@
 
 ---
 
+## 0. 数据与持久化（静态演示）
+
+1. **演示数据**以 CSV 存放在 `data/`，页面通过 `fetch` 加载。
+2. **方案列表运行时**增删改保存在浏览器 `localStorage`（`pp803-plans-v1`），刷新后保留。
+3. **同步到仓库**：在 `plans.html` 导出 CSV，手动覆盖 `data/plans.csv` 后刷新；或直接编辑 CSV 作为初始数据。
+
+详见 [data/README.md](../data/README.md)。
+
+---
+
 ## 1. 目录结构
 
 ```
@@ -191,8 +201,23 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | `weather` | 字符串 | 否 | 天气（网页新建时填写，默认晴天） |
 | `event_date` | 字符串 | 否 | 事件日期 `YYYY-MM-DD` |
 | `event_time` | 字符串 | 否 | 事件时间 `HH:mm` |
+| `link_id` | 整数 | 否 | 地图点选路段 ID（每方案仅保留一条，新点选覆盖） |
+| `closed_lanes` | 字符串 | 否 | **遗留列**，新导出留空；旧数据可读 |
+| `is_prohibited` | 0/1 | 否 | 是否禁行 |
+| `prohibited_lane_count` | 整数 | 否 | 禁行几条车道；未禁行时为 0 或空 |
+| `has_congestion_fee` | 0/1 | 否 | 是否收取拥堵费 |
+| `fee_amount` | 数值 | 否 | 费用金额；未收费时为 0 或空 |
 
-**同步到仓库文件**：在 `plans.html` 点击底栏「导出 CSV」，将下载的 `plans.csv` **覆盖** 项目 `data/plans.csv` 后刷新页面。
+**弹窗字段对照（路段锚点 Popup）**
+
+| 界面 | plans.csv | scenarios.csv（后续） |
+|------|-----------|------------------------|
+| 是否禁行 | `is_prohibited` | `NUMLANES_NEW`（0=全禁行） |
+| 禁行几条车道 | `prohibited_lane_count` | `NUMLANES_ORIG` − `NUMLANES_NEW` |
+| 是否收取拥堵费 | `has_congestion_fee` | `PLAN_TYPE=congestion_pricing` |
+| 费用是多少 | `fee_amount` | `FEE_RATE` |
+
+**同步到仓库文件**：点击底栏「导出 CSV」，将下载的 `plans.csv` **覆盖** `data/plans.csv` 后刷新页面。
 
 ### 6.2 样例
 

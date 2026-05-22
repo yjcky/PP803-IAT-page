@@ -8,10 +8,13 @@
 
   let map = null;
   let linkLayer = null;
+  let markerLayer = null;
   let baseLinks = [];
   let polylineByLinkId = {};
   let selectedLinkId = null;
+  let prohibitedLinkId = null;
   let onLinkSelectCallback = null;
+  let openPopup = null;
 
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -71,6 +74,8 @@
         link_id: parseInt(row.link_id, 10),
         from_node: parseInt(row.from_node, 10),
         to_node: parseInt(row.to_node, 10),
+        DISPLAYTYPE: row.DISPLAYTYPE || "",
+        LEVEL: row.LEVEL ? parseInt(row.LEVEL, 10) : 0,
         LENGTH2D: parseFloat(row.LENGTH2D),
         NUMLANES: row.NUMLANES ? parseInt(row.NUMLANES, 10) : 0,
         FREESPD: row.FREESPD ? parseFloat(row.FREESPD) : 0,
@@ -81,7 +86,18 @@
     return baseLinks.length;
   }
 
+  function getLatLngForLink(linkId) {
+    const link = baseLinks.find((l) => l.link_id === linkId);
+    if (!link || !link.coords.length) return null;
+    const mid = Math.floor(link.coords.length / 2);
+    const p = link.coords[mid];
+    return L.latLng(p[1], p[0]);
+  }
+
   function styleForLink(linkId) {
+    if (linkId === prohibitedLinkId) {
+      return { color: "#CC3333", weight: 5 };
+    }
     if (linkId === selectedLinkId) {
       return { color: "#3366CC", weight: 5 };
     }
@@ -99,11 +115,39 @@
     Object.keys(polylineByLinkId).forEach((id) => applyLinkStyle(parseInt(id, 10)));
   }
 
-  function selectLink(linkId) {
+  function setProhibitedLink(linkId) {
+    prohibitedLinkId = linkId;
+    refreshAllStyles();
+    updateProhibitedMarker();
+  }
+
+  function clearProhibitedLink() {
+    prohibitedLinkId = null;
+    refreshAllStyles();
+    if (markerLayer) markerLayer.clearLayers();
+  }
+
+  function updateProhibitedMarker() {
+    if (!markerLayer) return;
+    markerLayer.clearLayers();
+    if (prohibitedLinkId == null) return;
+    const latLng = getLatLngForLink(prohibitedLinkId);
+    if (!latLng) return;
+    const icon = L.divIcon({
+      className: "link-prohibit-marker",
+      html: '<span aria-hidden="true">⛔</span>',
+      iconSize: [24, 24],
+      iconAnchor: [12, 12]
+    });
+    L.marker(latLng, { icon, interactive: false }).addTo(markerLayer);
+  }
+
+  function selectLink(linkId, latLng) {
     selectedLinkId = linkId;
     refreshAllStyles();
+    const ll = latLng || getLatLngForLink(linkId);
     if (typeof onLinkSelectCallback === "function") {
-      onLinkSelectCallback(linkId);
+      onLinkSelectCallback(linkId, ll);
     }
   }
 
@@ -119,7 +163,10 @@
           const latLngs = link.coords.map((p) => [p[1], p[0]]);
           const pl = L.polyline(latLngs, styleForLink(link.link_id));
           pl.linkId = link.link_id;
-          pl.on("click", () => selectLink(link.link_id));
+          pl.on("click", (e) => {
+            L.DomEvent.stopPropagation(e);
+            selectLink(link.link_id, e.latlng);
+          });
           linkLayer.addLayer(pl);
           polylineByLinkId[link.link_id] = pl;
         }
@@ -139,6 +186,7 @@
       throw new Error("Leaflet 未加载或地图容器不存在");
     }
     onLinkSelectCallback = options && options.onLinkSelect;
+    openPopup = null;
 
     const count = await loadBaseLinks();
     if (count === 0) throw new Error("路网数据为空");
@@ -154,8 +202,17 @@
       maxZoom: 10
     });
     linkLayer = L.layerGroup().addTo(map);
+    markerLayer = L.layerGroup().addTo(map);
     polylineByLinkId = {};
     selectedLinkId = null;
+    prohibitedLinkId = null;
+
+    map.on("click", () => {
+      if (openPopup) {
+        map.closePopup(openPopup);
+        openPopup = null;
+      }
+    });
 
     await drawLinksBatched(options && options.onProgress);
     map.fitBounds(bounds);
@@ -170,26 +227,88 @@
       map = null;
     }
     linkLayer = null;
+    markerLayer = null;
     baseLinks = [];
     polylineByLinkId = {};
     selectedLinkId = null;
+    prohibitedLinkId = null;
     onLinkSelectCallback = null;
+    openPopup = null;
+  }
+
+  function getMap() {
+    return map;
+  }
+
+  function showPopup(latLng, html, onPopupReady) {
+    if (!map || !latLng) return null;
+    if (openPopup) map.closePopup(openPopup);
+    const popup = L.popup({
+      className: "link-measure-popup",
+      closeButton: true,
+      maxWidth: 340,
+      minWidth: 280
+    })
+      .setLatLng(latLng)
+      .setContent(html);
+    popup.openOn(map);
+    openPopup = popup;
+    const el = popup.getElement();
+    if (el) {
+      L.DomEvent.disableClickPropagation(el);
+      if (typeof onPopupReady === "function") onPopupReady(popup, el);
+    }
+    popup.on("remove", () => {
+      if (openPopup === popup) openPopup = null;
+    });
+    return popup;
+  }
+
+  function closeLinkPopup() {
+    if (map && openPopup) {
+      map.closePopup(openPopup);
+      openPopup = null;
+    }
   }
 
   function getSelectedLinkId() {
     return selectedLinkId;
   }
 
+  function getLinkById(linkId) {
+    if (linkId == null) return null;
+    return baseLinks.find((l) => l.link_id === linkId) || null;
+  }
+
   function clearSelection() {
     selectedLinkId = null;
     refreshAllStyles();
+    closeLinkPopup();
+  }
+
+  function setSelectedLink(linkId) {
+    selectedLinkId = linkId;
+    refreshAllStyles();
+  }
+
+  function setOnLinkSelect(callback) {
+    onLinkSelectCallback = callback;
   }
 
   global.MapOverview = {
     init,
     destroy,
+    getMap,
     getSelectedLinkId,
+    getLinkById,
+    getLatLngForLink,
     clearSelection,
+    setSelectedLink,
+    setOnLinkSelect,
+    showPopup,
+    closeLinkPopup,
+    setProhibitedLink,
+    clearProhibitedLink,
     getBaseLinksCount: () => baseLinks.length
   };
 })(window);

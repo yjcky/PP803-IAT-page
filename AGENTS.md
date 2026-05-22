@@ -1,0 +1,21 @@
+# AGENTS.md — 开发约定
+
+## 项目定位
+
+**静态演示页**：纯 HTML + JS，无后端。本地用 `python -m http.server` 提供 HTTP 即可（禁止 `file://`）。
+
+## 数据
+
+| 用途 | 方式 |
+|------|------|
+| 初始/演示数据 | `data/*.csv`，页面 `fetch` 加载 |
+| 运行时增删改 | 浏览器 `localStorage`（键 `pp803-plans-v1`） |
+| 同步到仓库 CSV | 用户点击「导出 CSV」，手动覆盖 `data/plans.csv` |
+
+路网等只读数据：`data/base_link_info.csv`。字段见 [docs/DATA_CSV.md](docs/DATA_CSV.md)。
+
+## 前端
+
+- 地图：Leaflet 1.7.1 + `js/map-overview.js`（V3 `parseWKT` 原样移植）
+- 路段措施：`MapOverview.showPopup` + `.link-measure-popup`；`plans.csv` 扩列 `is_prohibited` 等
+- 弹窗/面板 `z-index` 须高于 Leaflet pane（约 2000+）
