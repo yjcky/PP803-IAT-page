@@ -734,6 +734,13 @@
       return pl != null && String(pl).trim() !== "" ? String(pl).trim() : "—";
     }
 
+    function formatCongestionFeeRate(measure) {
+      if (!measure || !measure.has_congestion_fee) return "无";
+      const fee = measure.fee_amount;
+      if (fee !== "" && fee != null && !isNaN(Number(fee))) return String(fee);
+      return "—";
+    }
+
     function renderInfoRow(label, value) {
       return `<div class="info-row"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
     }
@@ -800,7 +807,8 @@
         ["道路名称", formatRoadName(link)],
         ["道路等级", formatLevelName(link.LEVEL)],
         ["当前车道数", link.NUMLANES ? String(link.NUMLANES) : "—"],
-        ["封闭车道", formatClosedLanes(measure)]
+        ["封闭车道", formatClosedLanes(measure)],
+        ["费率", formatCongestionFeeRate(measure)]
       ].map(([k, v]) => renderInfoRow(k, v)).join("");
     }
 
