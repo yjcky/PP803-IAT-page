@@ -1,0 +1,87 @@
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/plans-v3-map-create",
+  "description": "plans.html 新建模式集成 V3 路网总览：点击 + 全屏地图与居中新建弹窗同页展示",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "新建模式布局与切换",
+      "description": "作为分析师，我希望点击「+」后页面切换到路网总览并弹出新建表单，以便在地图背景下创建方案。",
+      "acceptanceCriteria": [
+        "body 使用 view-list / view-create 状态类切换列表与新建模式",
+        "点击 + 卡片时隐藏表格、Tab、新建卡片区，显示 #mapOverview 且高度不少于主内容区 70vh",
+        "进入新建模式时 modalNew 自动添加 show 类打开弹窗",
+        "取消或创建成功后恢复列表视图，地图容器隐藏且 map.remove() 卸载实例",
+        "view-create 模式下底栏 footer-bar 隐藏",
+        "本地 python -m http.server 启动后切换视图无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "view-list/view-create + list-panel/map-section"
+    },
+    {
+      "id": "US-002",
+      "title": "加载路网并绘制总览图",
+      "description": "作为分析师，我希望在新建模式下看到完整路网，以便理解道路网络空间范围。",
+      "acceptanceCriteria": [
+        "plans.html 引入 Leaflet 1.7.1 CDN",
+        "新增 js/map-overview.js（或等价模块）从 V3 原样移植 parseCSV、parseCSVLine、parseWKT、loadBaseLinks",
+        "fetch 路径为 data/base_link_info.csv，解析 link_id、LENGTH2D、NUMLANES、FREESPD、wkt_geom",
+        "parseWKT 不修改，直接复用 V3 实现；仅当抽样路段异常时再修复",
+        "进入新建模式后绘制全部路段灰色折线 #555 线宽 2，地图使用 L.CRS.Simple",
+        "路段数大于 1000 时显示加载提示或在 10s 内完成绘制（允许 requestAnimationFrame 分批）",
+        "地图支持缩放与平移；退出新建模式时销毁 LayerGroup 与 map 实例",
+        "本地 python -m http.server 启动后进入新建模式无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": "MapOverview 分批 BATCH_SIZE=200"
+    },
+    {
+      "id": "US-003",
+      "title": "新建弹窗与创建流程联动",
+      "description": "作为分析师，我希望在地图背景下仍用现有表单创建方案，创建或取消后正确退出新建模式。",
+      "acceptanceCriteria": [
+        "btnNewPlan 点击顺序为 enterCreateMode() 再 openNewPlanModal()",
+        "弹窗保留字段：事件名称、日期、时间、天气默认晴天",
+        "createPlanFromForm 成功末尾调用 exitCreateMode() 并刷新表格与 Toast",
+        "btnModalCancel 与表单取消路径调用 closeNewPlanModal() 与 exitCreateMode() 且不新增方案",
+        "modal 遮罩点击关闭时同样退出新建模式",
+        "本地 python -m http.server 启动后完整创建与取消流程无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": "cancelCreateFlow 统一取消"
+    },
+    {
+      "id": "US-004",
+      "title": "返回列表按钮",
+      "description": "作为用户，我希望在新建模式中能明确返回方案列表，而不必刷新页面。",
+      "acceptanceCriteria": [
+        "view-create 模式下地图区域上方或面包屑旁显示「返回列表」按钮",
+        "点击返回列表等同取消：关闭弹窗、exitCreateMode()、不保存方案",
+        "面包屑仍仅显示「事件预测」",
+        "本地 python -m http.server 启动后返回列表行为正确且无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": "btnBackToList"
+    },
+    {
+      "id": "US-005",
+      "title": "地图点选影响路段",
+      "description": "作为分析师，我希望在新建时点击地图路段记录 LINK_ID，以便方案关联具体道路。",
+      "acceptanceCriteria": [
+        "新建模式下点击折线可选中路段，样式变为蓝色加粗",
+        "弹窗内显示已选路段 link_id；再次点击其他路段可改选",
+        "createPlanFromForm 写入 plan.link_id；未点选时 link_id 为空仍允许创建",
+        "plansToCsv 与 EXPORT_COLUMNS 增加 link_id 列",
+        "localStorage 持久化包含 link_id 字段",
+        "本地 python -m http.server 启动后点选与创建无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": "selectedLinkHint + EXPORT link_id"
+    }
+  ]
+}

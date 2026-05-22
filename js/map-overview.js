@@ -12,7 +12,7 @@
   let baseLinks = [];
   let polylineByLinkId = {};
   let selectedLinkId = null;
-  let prohibitedLinkId = null;
+  let prohibitedLinkIds = new Set();
   let onLinkSelectCallback = null;
   let openPopup = null;
 
@@ -95,7 +95,7 @@
   }
 
   function styleForLink(linkId) {
-    if (linkId === prohibitedLinkId) {
+    if (prohibitedLinkIds.has(linkId)) {
       return { color: "#CC3333", weight: 5 };
     }
     if (linkId === selectedLinkId) {
@@ -115,31 +115,35 @@
     Object.keys(polylineByLinkId).forEach((id) => applyLinkStyle(parseInt(id, 10)));
   }
 
-  function setProhibitedLink(linkId) {
-    prohibitedLinkId = linkId;
+  function setProhibitedLinks(linkIds) {
+    prohibitedLinkIds = new Set(
+      (linkIds || []).filter((id) => id != null && id !== "").map((id) => Number(id))
+    );
     refreshAllStyles();
-    updateProhibitedMarker();
+    updateProhibitedMarkers();
   }
 
-  function clearProhibitedLink() {
-    prohibitedLinkId = null;
+  function clearProhibitedLinks() {
+    prohibitedLinkIds = new Set();
     refreshAllStyles();
     if (markerLayer) markerLayer.clearLayers();
   }
 
-  function updateProhibitedMarker() {
+  function updateProhibitedMarkers() {
     if (!markerLayer) return;
     markerLayer.clearLayers();
-    if (prohibitedLinkId == null) return;
-    const latLng = getLatLngForLink(prohibitedLinkId);
-    if (!latLng) return;
     const icon = L.divIcon({
       className: "link-prohibit-marker",
       html: '<span aria-hidden="true">⛔</span>',
       iconSize: [24, 24],
       iconAnchor: [12, 12]
     });
-    L.marker(latLng, { icon, interactive: false }).addTo(markerLayer);
+    prohibitedLinkIds.forEach((linkId) => {
+      const latLng = getLatLngForLink(linkId);
+      if (latLng) {
+        L.marker(latLng, { icon, interactive: false }).addTo(markerLayer);
+      }
+    });
   }
 
   function selectLink(linkId, latLng) {
@@ -205,7 +209,7 @@
     markerLayer = L.layerGroup().addTo(map);
     polylineByLinkId = {};
     selectedLinkId = null;
-    prohibitedLinkId = null;
+    prohibitedLinkIds = new Set();
 
     map.on("click", () => {
       if (openPopup) {
@@ -231,7 +235,7 @@
     baseLinks = [];
     polylineByLinkId = {};
     selectedLinkId = null;
-    prohibitedLinkId = null;
+    prohibitedLinkIds = new Set();
     onLinkSelectCallback = null;
     openPopup = null;
   }
@@ -245,7 +249,7 @@
     if (openPopup) map.closePopup(openPopup);
     const popup = L.popup({
       className: "link-measure-popup",
-      closeButton: true,
+      closeButton: false,
       maxWidth: 340,
       minWidth: 280
     })
@@ -254,9 +258,8 @@
     popup.openOn(map);
     openPopup = popup;
     const el = popup.getElement();
-    if (el) {
-      L.DomEvent.disableClickPropagation(el);
-      if (typeof onPopupReady === "function") onPopupReady(popup, el);
+    if (el && typeof onPopupReady === "function") {
+      onPopupReady(popup, el);
     }
     popup.on("remove", () => {
       if (openPopup === popup) openPopup = null;
@@ -307,8 +310,8 @@
     setOnLinkSelect,
     showPopup,
     closeLinkPopup,
-    setProhibitedLink,
-    clearProhibitedLink,
+    setProhibitedLinks,
+    clearProhibitedLinks,
     getBaseLinksCount: () => baseLinks.length
   };
 })(window);

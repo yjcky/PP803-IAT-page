@@ -9,8 +9,8 @@
 ## 0. 数据与持久化（静态演示）
 
 1. **演示数据**以 CSV 存放在 `data/`，页面通过 `fetch` 加载。
-2. **方案列表运行时**增删改保存在浏览器 `localStorage`（`pp803-plans-v1`），刷新后保留。
-3. **同步到仓库**：在 `plans.html` 导出 CSV，手动覆盖 `data/plans.csv` 后刷新；或直接编辑 CSV 作为初始数据。
+2. **方案列表运行时**增删改保存在浏览器 `localStorage`（`pp803-plans-v1`，内含 `plans` + `linkMeasures`），刷新后保留。
+3. **同步到仓库**：在 `plans.html` 导出 CSV，将下载的 **`plans.csv`** 与 **`link_measures.csv`** 分别覆盖 `data/` 下同名文件后刷新。
 
 详见 [data/README.md](../data/README.md)。
 
@@ -24,6 +24,7 @@ PP803-IAT-page/
 │   ├── base_link_info.csv
 │   ├── scenarios.csv
 │   ├── plans.csv
+│   ├── link_measures.csv
 │   ├── link_results_0.csv
 │   ├── link_results_1.csv
 │   └── ...
@@ -41,7 +42,8 @@ PP803-IAT-page/
 | `base_link_info.csv` | `base_link_info.csv` | 完全兼容 |
 | `traffic_measures.csv` | `scenarios.csv` | 超集：新增业务列 |
 | `link_results_*.csv` | `link_results_*.csv` | 完全兼容 |
-| — | `plans.csv` | 本项目新增 |
+| — | `plans.csv` | 本项目新增：方案基础信息 |
+| — | `link_measures.csv` | 本项目新增：路段措施明细（按 `simu_no` 关联） |
 
 **迁移步骤（从 V3 升级）**
 
@@ -182,13 +184,13 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 
 ## 6. plans.csv
 
-驱动 **方案列表页**（`plans.html`）的元数据，与 `scenarios.csv` 通过 `simu_no` 关联。
+驱动 **方案列表页**（`plans.html`）的**方案基础信息**，**不存放路段措施**。与 `link_measures.csv` 通过 **`simu_no`（方案唯一编号）** 一对多关联。
 
 ### 6.1 字段定义
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `plan_id` | 字符串 | 是 | 方案唯一 ID，如 `P001` |
+| `plan_id` | 字符串 | 是 | 方案列表行 ID，如 `P001` |
 | `name` | 字符串 | 是 | 方案显示名称 |
 | `plan_type` | 枚举 | 是 | `event_impact` / `congestion_pricing` |
 | `base_plan_name` | 字符串 | 是 | 基础方案/数据模板名称 |
@@ -196,36 +198,19 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | `status` | 枚举 | 是 | `tested` / `untested` / `failed` |
 | `creator` | 字符串 | 是 | 创建人 |
 | `updated_at` | 字符串 | 是 | 更新时间，`YYYY-MM-DD HH:mm` |
-| `simu_no` | 整数 | 是 | 关联 `scenarios.SIMU_NO` |
+| `simu_no` | 整数 | 是 | **关联键**：对应 `link_measures.simu_no`、`scenarios.SIMU_NO` |
 | `result_file` | 字符串 | 是 | 冗余存储结果文件名，便于列表页校验 |
 | `weather` | 字符串 | 否 | 天气（网页新建时填写，默认晴天） |
 | `event_date` | 字符串 | 否 | 事件日期 `YYYY-MM-DD` |
 | `event_time` | 字符串 | 否 | 事件时间 `HH:mm` |
-| `link_id` | 整数 | 否 | 地图点选路段 ID（每方案仅保留一条，新点选覆盖） |
-| `closed_lanes` | 字符串 | 否 | **遗留列**，新导出留空；旧数据可读 |
-| `is_prohibited` | 0/1 | 否 | 是否禁行 |
-| `prohibited_lane_count` | 整数 | 否 | 禁行几条车道；未禁行时为 0 或空 |
-| `has_congestion_fee` | 0/1 | 否 | 是否收取拥堵费 |
-| `fee_amount` | 数值 | 否 | 费用金额；未收费时为 0 或空 |
 
-**弹窗字段对照（路段锚点 Popup）**
-
-| 界面 | plans.csv | scenarios.csv（后续） |
-|------|-----------|------------------------|
-| 是否禁行 | `is_prohibited` | `NUMLANES_NEW`（0=全禁行） |
-| 禁行几条车道 | `prohibited_lane_count` | `NUMLANES_ORIG` − `NUMLANES_NEW` |
-| 是否收取拥堵费 | `has_congestion_fee` | `PLAN_TYPE=congestion_pricing` |
-| 费用是多少 | `fee_amount` | `FEE_RATE` |
-
-**同步到仓库文件**：点击底栏「导出 CSV」，将下载的 `plans.csv` **覆盖** `data/plans.csv` 后刷新页面。
+**同步到仓库**：导出时仅写入上表字段；旧版 `plans.csv` 若含 `link_id`、`link_measures_json` 等列，导入时仍会迁移到 `link_measures.csv` 逻辑（内存合并）。
 
 ### 6.2 样例
 
 ```csv
-plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file
-P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv
-P002,CBD拥堵费-中档费率,congestion_pricing,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-02 14:00,2,link_results_2.csv
-P003,CTE施工占道-晚高峰,event_impact,Singapore-3M-Baseline,2024,untested,分析师A,2024-06-03 11:20,3,link_results_3.csv
+plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file,weather,event_date,event_time
+P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv,晴天,2024-06-01,09:30
 ```
 
 ### 6.3 界面映射
@@ -257,17 +242,54 @@ P003,CTE施工占道-晚高峰,event_impact,Singapore-3M-Baseline,2024,untested,
 
 ---
 
-## 7. 新增方案操作清单
+## 7. link_measures.csv
 
-1. 运行模型/仿真，导出 `link_results_{N}.csv`
-2. 在 `scenarios.csv` 增加行：`SIMU_NO=N`，填写业务字段与 `RESULT_FILE`
-3. 在 `plans.csv` 增加行：`simu_no=N`，`status=tested`（或 `untested`）
-4. 将文件放入 `data/` 目录
-5. 重启或刷新浏览器（HTTP 服务保持运行）
+存放 **方案 + 路段 + 禁行 + 拥堵费** 明细；同一 `simu_no` 可有多行（多路段）。
+
+### 7.1 字段定义
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `simu_no` | 整数 | 是 | 关联 `plans.simu_no` |
+| `link_id` | 整数 | 是 | 路段 ID（`base_link_info.link_id`） |
+| `is_prohibited` | 0/1 | 是 | 是否禁行 |
+| `prohibited_lanes` | 字符串 | 否 | 禁行车道，如 `1,2` 或 `1-3`；未禁行时为空 |
+| `has_congestion_fee` | 0/1 | 是 | 是否收取拥堵费 |
+| `fee_amount` | 数值 | 否 | 费用金额；未收费时为空 |
+
+**弹窗字段对照**
+
+| 界面 | link_measures.csv | scenarios.csv（后续） |
+|------|-------------------|------------------------|
+| 是否禁行 | `is_prohibited` | `NUMLANES_NEW`（0=全禁行） |
+| 禁行车道（可多条） | `prohibited_lanes` | 按关闭车道号 |
+| 是否收取拥堵费 | `has_congestion_fee` | `PLAN_TYPE=congestion_pricing` |
+| 费用是多少 | `fee_amount` | `FEE_RATE` |
+
+**唯一性约定（页面逻辑）**：同一 `simu_no` + `link_id` 仅保留一条，保存时覆盖该路段配置。
+
+### 7.2 样例
+
+```csv
+simu_no,link_id,is_prohibited,prohibited_lanes,has_congestion_fee,fee_amount
+1,12001,1,"1,2",0,
+1,12005,0,,1,3.5
+```
 
 ---
 
-## 8. 常见问题
+## 8. 新增方案操作清单
+
+1. 运行模型/仿真，导出 `link_results_{N}.csv`
+2. 在 `scenarios.csv` 增加行：`SIMU_NO=N`，填写业务字段与 `RESULT_FILE`
+3. 在 `plans.csv` 增加一行基础信息：`simu_no=N`
+4. 在 `link_measures.csv` 按 `simu_no=N` 增加路段措施行（可多条）
+5. 将文件放入 `data/` 目录
+6. 重启或刷新浏览器（HTTP 服务保持运行）
+
+---
+
+## 9. 常见问题
 
 **Q：`fetch` 失败，页面空白？**  
 A：使用 `python -m http.server` 启动，勿用 `file://` 打开。

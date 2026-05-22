@@ -29,9 +29,7 @@ http://localhost:8000/plans.html    # 方案列表（已实现）
 http://localhost:8000/index.html    # 地图对比（待实现，可带 ?simu_no=1）
 ```
 
-5. 将模型或仿真导出的 CSV 放入 `data/` 目录（格式见 [docs/DATA_CSV.md](docs/DATA_CSV.md)）。最小样例见 [demo/data/](demo/data/)。
-
-**同步方案列表**：在 `plans.html` 底栏点击 **「导出 CSV」** → 用下载的 `plans.csv` **覆盖** `data/plans.csv` → 刷新页面。
+5. 演示数据放在 `data/` 目录（格式见 [docs/DATA_CSV.md](docs/DATA_CSV.md)）。页面内增删改保存在浏览器 **localStorage**；需同步到文件时，在 `plans.html` 底栏 **「导出 CSV」** → 分别覆盖 `data/plans.csv` 与 `data/link_measures.csv` → 刷新。
 
 ---
 
@@ -49,6 +47,7 @@ PP803-IAT-page/
 │   ├── base_link_info.csv
 │   ├── scenarios.csv
 │   ├── plans.csv
+│   ├── link_measures.csv
 │   ├── link_results_0.csv
 │   └── link_results_*.csv
 └── demo/
