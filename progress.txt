@@ -14,3 +14,11 @@
 
 - data/link_measures.csv：simu_no=1，link_id 1 禁行、2 拥堵费
 - data/README.md 增加结果页演示说明
+
+## 2026-05-25 — US-002～US-008 — 预测结果地图页 MVP
+
+- index.html、css/results-map.css、js/map-results.js
+- 加载 plans/base_link_info/link_results_0/N/link_measures；§5.3 聚合
+- 四参数着色、左下图例、单/对比视图、措施点、路段浮层
+- plans.html 预测测试跳转 index.html?simu_no=
+- Learnings: LEGEND_CONFIG 与 styleForValue 共用阈值；对比视图销毁重建双地图实例

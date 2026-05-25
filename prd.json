@@ -32,8 +32,8 @@
         "本地 python -m http.server 启动后 index.html?simu_no=1 无控制台报错"
       ],
       "priority": 2,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "index.html + map-results.js"
     },
     {
       "id": "US-003",
@@ -48,8 +48,8 @@
         "本地 python -m http.server 启动后切换四参数无控制台报错"
       ],
       "priority": 3,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "四参数工具栏 §6.2 着色"
     },
     {
       "id": "US-004",
@@ -64,8 +64,8 @@
         "本地 python -m http.server 启动后切换参数图例更新无控制台报错"
       ],
       "priority": 4,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "LEGEND_CONFIG 驱动 .map-legend"
     },
     {
       "id": "US-005",
@@ -80,8 +80,8 @@
         "本地 python -m http.server 启动后单/对比切换无控制台报错"
       ],
       "priority": 5,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "single/compare 双 Leaflet"
     },
     {
       "id": "US-006",
@@ -96,8 +96,8 @@
         "本地 python -m http.server 启动后 simu_no=1 可见措施点且无控制台报错"
       ],
       "priority": 6,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "⛔/💰 divIcon"
     },
     {
       "id": "US-007",
@@ -112,8 +112,8 @@
         "本地 python -m http.server 启动后点击路段浮层无控制台报错"
       ],
       "priority": 7,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Leaflet popup 前后值"
     },
     {
       "id": "US-008",
@@ -126,8 +126,8 @@
         "本地 python -m http.server 启动后从 plans 预测测试跳转无控制台报错"
       ],
       "priority": 8,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "runPredictionTest 跳转"
     }
   ]
 }
