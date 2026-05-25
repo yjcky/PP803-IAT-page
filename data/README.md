@@ -24,3 +24,8 @@
 | `link_results_*.csv` | 仿真结果 |
 
 字段定义见 [docs/DATA_CSV.md](../docs/DATA_CSV.md)。
+
+## 预测结果页演示
+
+- 访问 `index.html?simu_no=1` 查看方案 1 的预测结果（基准 `link_results_0.csv`，方案 `link_results_1.csv`）。
+- 演示措施点见 `link_measures.csv` 中 `simu_no=1` 的记录（如 `link_id` 1、2）。
