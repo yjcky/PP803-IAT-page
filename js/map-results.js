@@ -9,6 +9,8 @@
   const STORAGE_KEY = "pp803-plans-v1";
   const FALLBACK_RESULT_CSV = "link_results_1.csv";
   const BATCH_SIZE = 200;
+  /** 结果 CSV/脚本版本，变更后递增以绕过浏览器缓存 */
+  const DATA_CACHE_VERSION = "20260526";
 
   const METRIC_LABELS = {
     volume: "流量",
@@ -131,9 +133,38 @@
   }
 
   async function loadCSV(url) {
-    const resp = await global.fetch(url);
+    const sep = url.includes("?") ? "&" : "?";
+    const resp = await global.fetch(`${url}${sep}v=${DATA_CACHE_VERSION}`);
     if (!resp.ok) throw new Error(`无法加载 ${url}（HTTP ${resp.status}）`);
     return parseCSV(await resp.text());
+  }
+
+  function getRowField(row, name) {
+    if (!row) return "";
+    if (row[name] != null && row[name] !== "") return row[name];
+    const lower = name.toLowerCase();
+    const key = Object.keys(row).find((k) => k.trim().toLowerCase() === lower);
+    return key ? row[key] : "";
+  }
+
+  function validateResultsRows(rows, label) {
+    if (!rows.length) throw new Error(`${label} 为空`);
+    const tints = new Set();
+    rows.forEach((row) => {
+      const t = normTimeint(getRowField(row, "TIMEINT"));
+      if (t) tints.add(t);
+    });
+    if (tints.size < 24) {
+      throw new Error(
+        `${label} 仅含 ${tints.size} 个 TIMEINT，需要 24 小时数据。` +
+          "请运行 scripts/gen_link_results_timeseries.py --baseline --force 后强制刷新页面（Ctrl+F5）。"
+      );
+    }
+  }
+
+  function getLinkMetrics(byLink, linkId) {
+    if (!byLink) return null;
+    return byLink[linkId] != null ? byLink[linkId] : byLink[String(linkId)];
   }
 
   function parseDelay(val) {
@@ -187,7 +218,8 @@
   function parseSortedTimeints(rows) {
     const set = new Set();
     rows.forEach((row) => {
-      if (row.TIMEINT) set.add(row.TIMEINT.trim());
+      const t = normTimeint(getRowField(row, "TIMEINT"));
+      if (t) set.add(t);
     });
     return Array.from(set).sort((a, b) => hourFromTimeint(a) - hourFromTimeint(b));
   }
@@ -208,10 +240,10 @@
     const tint = timeintFilter ? normTimeint(timeintFilter) : null;
     const byLink = {};
     rows.forEach((row) => {
-      if (tint && normTimeint(row.TIMEINT) !== tint) return;
-      const linkId = parseInt(row.LINK_ID, 10);
+      if (tint && normTimeint(getRowField(row, "TIMEINT")) !== tint) return;
+      const linkId = parseInt(getRowField(row, "LINK_ID"), 10);
       if (isNaN(linkId)) return;
-      const len = segmentLength(row.LINKEVALSEGMENT);
+      const len = segmentLength(getRowField(row, "LINKEVALSEGMENT"));
       if (!byLink[linkId]) {
         byLink[linkId] = {
           volume: 0,
@@ -226,10 +258,10 @@
         };
       }
       const agg = byLink[linkId];
-      const vol = parseNum(row["VOLUME(ALL)"]);
-      const den = parseNum(row["DENSITY(ALL)"]);
-      const spd = parseNum(row["SPEED(ALL)"]);
-      const del = parseDelay(row["DELAYREL(ALL)"]);
+      const vol = parseNum(getRowField(row, "VOLUME(ALL)"));
+      const den = parseNum(getRowField(row, "DENSITY(ALL)"));
+      const spd = parseNum(getRowField(row, "SPEED(ALL)"));
+      const del = parseDelay(getRowField(row, "DELAYREL(ALL)"));
 
       if (vol != null) {
         agg.volume += vol;
@@ -252,9 +284,10 @@
 
     const out = {};
     Object.keys(byLink).forEach((id) => {
+      const linkId = parseInt(id, 10);
       const a = byLink[id];
       const w = a.weight || 1;
-      out[id] = {
+      out[linkId] = {
         volume: a.hasVolume ? a.volume : null,
         density: a.hasDensity ? a.densitySum / w : null,
         speed: a.hasSpeed ? a.speedSum / w : null,
@@ -268,6 +301,16 @@
     const tint = getCurrentTimeint();
     baselineByLink = aggregateResults(baselineRowsAll, tint);
     planByLink = aggregateResults(planRowsAll, tint);
+    if (Object.keys(planByLink).length === 0 && planRowsAll.length > 0) {
+      console.error(
+        "当前时刻无匹配结果行",
+        tint,
+        "hour",
+        currentHour,
+        "样例 TIMEINT",
+        getRowField(planRowsAll[0], "TIMEINT")
+      );
+    }
   }
 
   function buildHourlySeriesForLink(linkId, rows) {
@@ -510,7 +553,7 @@
   function collectMetricValues(byLink, metric) {
     const values = [];
     Object.keys(byLink).forEach((id) => {
-      const v = getMetricValue(byLink[id], metric);
+      const v = getMetricValue(getLinkMetrics(byLink, parseInt(id, 10)), metric);
       if (v != null && !isNaN(v)) values.push(v);
     });
     return values;
@@ -558,6 +601,11 @@
     const colors = ["#00aa00", "#88cc00", "#cccc00", "#ff8800", "#cc0000"];
     const cuts = [0, 0.2, 0.4, 0.6, 0.8].map((p) => quantile(values, p));
     const top = values[values.length - 1];
+    for (let i = 1; i < cuts.length; i++) {
+      if (cuts[i] <= cuts[i - 1]) cuts[i] = cuts[i - 1] + 0.01;
+    }
+    if (top > cuts[4]) cuts[4] = top - 0.01;
+
     const items = [];
     for (let i = 0; i < 5; i++) {
       const min = cuts[i];
@@ -576,7 +624,6 @@
     items[4].min = cuts[4];
     items[4].max = Infinity;
     items[4].label = `≥${cuts[4].toFixed(1)}`;
-    if (top > cuts[4]) items[4].label = `≥${cuts[4].toFixed(1)}`;
     return items;
   }
 
@@ -606,10 +653,11 @@
     }
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      if (value >= it.min && value < it.max) {
+      const isLast = i === items.length - 1;
+      if (isLast && value >= it.min) {
         return { color: it.color, weight: 3 };
       }
-      if (it.max === Infinity && value >= it.min) {
+      if (value >= it.min && value < it.max) {
         return { color: it.color, weight: 3 };
       }
     }
@@ -620,7 +668,7 @@
     const src = dataSource === "baseline" ? baselineByLink : planByLink;
     const items =
       dataSource === "baseline" ? activeLegendItemsBaseline : activeLegendItemsPlan;
-    const v = getMetricValue(src[linkId], currentMetric);
+    const v = getMetricValue(getLinkMetrics(src, linkId), currentMetric);
     return styleForValue(v, currentMetric, items);
   }
 
@@ -642,7 +690,7 @@
     const cfg = LEGEND_CONFIG[currentMetric];
     const legendItems = items || activeLegendItems || cfg.items;
     el.innerHTML =
-      `<h4>${cfg.title}</h4>` +
+      `<h4>${cfg.title} · ${formatHourLabel(currentHour)}</h4>` +
       legendItems
         .map(
           (it) =>
@@ -680,8 +728,8 @@
 
   function buildPopupHtml(linkId, side) {
     const link = baseLinks.find((l) => l.link_id === linkId);
-    const base = baselineByLink[linkId];
-    const plan = planByLink[linkId];
+    const base = getLinkMetrics(baselineByLink, linkId);
+    const plan = getLinkMetrics(planByLink, linkId);
     const label = METRIC_LABELS[currentMetric];
     const before = formatMetricDisplay(getMetricValue(base, currentMetric), currentMetric);
     const after = formatMetricDisplay(getMetricValue(plan, currentMetric), currentMetric);
@@ -1152,6 +1200,9 @@
         coords: parseWKT(row.wkt_geom || "")
       }))
       .filter((l) => l.coords.length >= 2 && !isNaN(l.link_id));
+
+    validateResultsRows(baseRows, "基准结果");
+    validateResultsRows(planRows, "方案结果");
 
     baselineRowsAll = baseRows;
     planRowsAll = planRows;

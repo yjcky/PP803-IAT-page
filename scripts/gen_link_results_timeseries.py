@@ -194,7 +194,9 @@ def write_baseline(out_path: Path, template_path: Path, force: bool) -> None:
                 )
                 continue
 
-            spd = min(info["free_spd"], max(8.0, ps * spd_s * j))
+            # 速度按 FREESPD 比例标定，使路网着色落在 20–120 km/h 图例区间
+            spd_factor = 0.48 + 0.52 * ps
+            spd = min(info["free_spd"], max(18.0, info["free_spd"] * spd_factor * j))
             delay = max(0.1, pd * del_s * j)
             width = max(info["lanes"] * 3.5, 3.5)
             density = vol / max(spd * width * 0.12, 0.5)
