@@ -72,6 +72,7 @@
   let currentHour = 8;
   let timeSeriesChart = null;
   let selectedChartLinkId = null;
+  let chartScrubberBound = false;
   let hourlyCacheBaseline = {};
   let hourlyCachePlan = {};
   /** 当前时刻/指标下的动态图例区间（着色与左下角图例共用） */
@@ -349,18 +350,171 @@
     if (label) label.textContent = formatHourLabel(currentHour);
   }
 
-  function setCurrentHour(h) {
+  function hourAtChartPixel(chart, x) {
+    const scale = chart.scales.x;
+    if (!scale) return currentHour;
+    const v = scale.getValueForPixel(x);
+    if (typeof v === "number" && !isNaN(v)) {
+      return Math.min(23, Math.max(0, Math.round(v)));
+    }
+    const s = String(v);
+    const fromLabel = parseInt(s.split(":")[0], 10);
+    if (!isNaN(fromLabel)) return Math.min(23, Math.max(0, fromLabel));
+    const labels = chart.data.labels || [];
+    const idx = labels.indexOf(s);
+    if (idx >= 0) return idx;
+    return currentHour;
+  }
+
+  function updateChartHourHighlight() {
+    if (!timeSeriesChart) return;
+    const idx = currentHour;
+    timeSeriesChart.data.datasets.forEach((ds) => {
+      ds.pointRadius = (ds.data || []).map((_, i) => (i === idx ? 5 : 0));
+    });
+    timeSeriesChart.update("none");
+  }
+
+  function positionChartScrubber() {
+    const scrubber = document.getElementById("chartTimeScrubber");
+    const wrap = document.querySelector(".time-series-chart-wrap");
+    if (!scrubber || !wrap) return;
+
+    if (!timeSeriesChart || selectedChartLinkId == null) {
+      scrubber.hidden = true;
+      scrubber.setAttribute("aria-hidden", "true");
+      return;
+    }
+
+    const chart = timeSeriesChart;
+    const scaleX = chart.scales.x;
+    if (!scaleX || !chart.chartArea) return;
+
+    const canvas = chart.canvas;
+    const wrapRect = wrap.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
+    const x = scaleX.getPixelForValue(formatHourLabel(currentHour));
+    const left = x + (canvasRect.left - wrapRect.left);
+
+    scrubber.style.left = `${left}px`;
+    scrubber.style.top = `${chart.chartArea.top}px`;
+    scrubber.style.bottom = `${canvas.height - chart.chartArea.bottom}px`;
+    scrubber.hidden = false;
+    scrubber.setAttribute("aria-hidden", "false");
+
+    const labelEl = scrubber.querySelector(".chart-time-scrubber__label");
+    if (labelEl) labelEl.textContent = formatHourLabel(currentHour);
+  }
+
+  function bindChartScrubberDrag() {
+    if (chartScrubberBound) return;
+    const scrubber = document.getElementById("chartTimeScrubber");
+    const handle = scrubber && scrubber.querySelector(".chart-time-scrubber__handle");
+    const wrap = document.querySelector(".time-series-chart-wrap");
+    if (!handle || !wrap) return;
+    chartScrubberBound = true;
+
+    let dragging = false;
+
+    const applyHourFromClientX = (clientX) => {
+      if (!timeSeriesChart) return;
+      const canvas = timeSeriesChart.canvas;
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const inX =
+        x >= timeSeriesChart.chartArea.left &&
+        x <= timeSeriesChart.chartArea.right;
+      const clampedX = Math.max(
+        timeSeriesChart.chartArea.left,
+        Math.min(timeSeriesChart.chartArea.right, x)
+      );
+      setCurrentHour(hourAtChartPixel(timeSeriesChart, inX ? x : clampedX), {
+        chartOnly: true
+      });
+    };
+
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      wrap.classList.remove("is-scrubbing");
+    };
+
+    const startDrag = (e) => {
+      if (!timeSeriesChart) return;
+      dragging = true;
+      wrap.classList.add("is-scrubbing");
+      if (e.pointerId != null && handle.setPointerCapture) {
+        handle.setPointerCapture(e.pointerId);
+      }
+      e.preventDefault();
+    };
+
+    handle.addEventListener("mousedown", startDrag);
+    handle.addEventListener("pointerdown", startDrag);
+
+    handle.addEventListener("keydown", (e) => {
+      if (!timeSeriesChart) return;
+      let nh = currentHour;
+      if (e.key === "ArrowLeft") nh = Math.max(0, currentHour - 1);
+      else if (e.key === "ArrowRight") nh = Math.min(23, currentHour + 1);
+      else return;
+      e.preventDefault();
+      setCurrentHour(nh);
+    });
+
+    const moveDrag = (e) => {
+      if (!dragging) return;
+      applyHourFromClientX(e.clientX);
+    };
+
+    global.addEventListener("mousemove", moveDrag);
+    global.addEventListener("pointermove", moveDrag);
+
+    global.addEventListener("mouseup", stopDrag);
+    global.addEventListener("pointerup", stopDrag);
+    global.addEventListener("pointercancel", stopDrag);
+
+    wrap.addEventListener("mousedown", (e) => {
+      if (!timeSeriesChart || e.target === handle) return;
+      const canvas = timeSeriesChart.canvas;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const lineX = timeSeriesChart.scales.x.getPixelForValue(
+        formatHourLabel(currentHour)
+      );
+      if (Math.abs(x - lineX) > 14) return;
+      dragging = true;
+      wrap.classList.add("is-scrubbing");
+      applyHourFromClientX(e.clientX);
+      e.preventDefault();
+    });
+
+    global.addEventListener(
+      "resize",
+      () => {
+        positionChartScrubber();
+        scheduleMapResize();
+      },
+      { passive: true }
+    );
+  }
+
+  function setCurrentHour(h, options) {
+    const opts = options || {};
     const nh = Math.min(23, Math.max(0, parseInt(h, 10) || 0));
     const hourChanged = currentHour !== nh;
     currentHour = nh;
     updateHourUi();
     if (hourChanged) {
-      hourlyCacheBaseline = {};
-      hourlyCachePlan = {};
       rebuildLinkMetrics();
       refreshMapStyles();
     }
-    renderTimeSeriesChart();
+    if (timeSeriesChart && selectedChartLinkId != null && opts.chartOnly) {
+      updateChartHourHighlight();
+      positionChartScrubber();
+    } else {
+      renderTimeSeriesChart();
+    }
   }
 
   function getHourFromUrl() {
@@ -374,8 +528,7 @@
   function renderTimeSeriesChart() {
     const panel = document.getElementById("timeSeriesPanel");
     const placeholder = panel && panel.querySelector(".time-series-placeholder");
-    const head = document.querySelector(".time-series-head");
-    const wrap = document.querySelector(".time-series-chart-wrap");
+    const wrap = panel && panel.querySelector(".time-series-chart-wrap");
     const titleEl = document.getElementById("timeSeriesTitle");
     const canvas = document.getElementById("timeSeriesChart");
     if (!panel || !canvas || typeof Chart === "undefined") return;
@@ -383,8 +536,13 @@
     if (selectedChartLinkId == null) {
       panel.classList.remove("has-chart");
       if (placeholder) placeholder.hidden = false;
-      if (head) head.hidden = true;
+      if (titleEl) titleEl.hidden = true;
       if (wrap) wrap.hidden = true;
+      const scrubber = document.getElementById("chartTimeScrubber");
+      if (scrubber) {
+        scrubber.hidden = true;
+        scrubber.setAttribute("aria-hidden", "true");
+      }
       if (timeSeriesChart) {
         timeSeriesChart.destroy();
         timeSeriesChart = null;
@@ -399,9 +557,11 @@
 
     panel.classList.add("has-chart");
     if (placeholder) placeholder.hidden = true;
-    if (head) head.hidden = false;
     if (wrap) wrap.hidden = false;
-    if (titleEl) titleEl.textContent = formatRoadName(link);
+    if (titleEl) {
+      titleEl.textContent = formatRoadName(link);
+      titleEl.hidden = false;
+    }
 
     const datasets = [];
     if (viewMode === "compare" && baseS) {
@@ -503,7 +663,7 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: { duration: 280 },
+        animation: { duration: 200 },
         interaction: { mode: "index", intersect: false },
         plugins: {
           legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } }
@@ -527,21 +687,48 @@
             title: { display: true, text: "延误 %" },
             grid: { drawOnChartArea: false }
           }
-        }
+        },
+        onResize: () => positionChartScrubber()
       }
+    });
+
+    bindChartScrubberDrag();
+    requestAnimationFrame(() => {
+      positionChartScrubber();
+      updateChartHourHighlight();
     });
   }
 
   function selectLinkForChart(linkId) {
+    if (selectedChartLinkId !== linkId) {
+      hourlyCacheBaseline = {};
+      hourlyCachePlan = {};
+    }
     selectedChartLinkId = linkId;
     renderTimeSeriesChart();
+  }
+
+  function scheduleMapResize() {
+    const run = () => {
+      if (mapPlan) mapPlan.invalidateSize();
+      if (mapBaseline) mapBaseline.invalidateSize();
+    };
+    run();
+    requestAnimationFrame(run);
+    setTimeout(run, 150);
+    setTimeout(run, 400);
   }
 
   function bindTimeToolbar() {
     const slider = document.getElementById("hourSlider");
     if (!slider) return;
     slider.addEventListener("input", () => {
-      setCurrentHour(parseInt(slider.value, 10));
+      const h = parseInt(slider.value, 10);
+      if (timeSeriesChart && selectedChartLinkId != null) {
+        setCurrentHour(h, { chartOnly: true });
+      } else {
+        setCurrentHour(h);
+      }
     });
   }
 
@@ -956,7 +1143,7 @@
     await drawLinksOnLayer(linkLayer, polylinePlan, "plan", map, "plan");
     renderMeasureMarkers(markerPlan, mapPlan);
     if (boundsLatLng) map.fitBounds(boundsLatLng);
-    setTimeout(() => map.invalidateSize(), 100);
+    scheduleMapResize();
   }
 
   function syncMapView(source, target, animate) {
@@ -1053,11 +1240,10 @@
       await initSingleMap();
     }
     refreshMapStyles();
-    renderTimeSeriesChart();
-    requestAnimationFrame(() => {
-      if (mapPlan) mapPlan.invalidateSize();
-      if (mapBaseline) mapBaseline.invalidateSize();
-    });
+    if (selectedChartLinkId != null) {
+      renderTimeSeriesChart();
+    }
+    scheduleMapResize();
   }
 
   function bindToolbar() {
@@ -1220,8 +1406,6 @@
     boundsLatLng = L.latLngBounds(allCoords);
 
     document.getElementById("loadingBox").hidden = true;
-    document.getElementById("toolbar").hidden = false;
-    document.getElementById("timeToolbar").hidden = false;
     document.getElementById("mapStage").hidden = false;
 
     updateHourUi();

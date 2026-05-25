@@ -1,7 +1,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
-  background: #f0f2f5;
+  background: #eef1f5;
   color: #333;
   min-height: 100vh;
   display: flex;
@@ -9,7 +9,7 @@ body {
   overflow: hidden;
 }
 .page-header {
-  padding: 12px 16px;
+  padding: 12px 20px;
   background: #fff;
   border-bottom: 1px solid #e8e8e8;
   flex-shrink: 0;
@@ -17,12 +17,13 @@ body {
 .back-link { font-size: 13px; color: #1890ff; text-decoration: none; }
 .page-header h1 { font-size: 18px; margin-top: 6px; }
 .subtitle { font-size: 13px; color: #666; margin-top: 4px; }
+
 .compare-btn {
   width: 48px;
-  height: 48px;
+  height: 40px;
   flex-shrink: 0;
   border: 1px solid #d9d9d9;
-  border-radius: 4px;
+  border-radius: 6px;
   background: #fff;
   font-size: 13px;
   font-weight: 500;
@@ -41,51 +42,166 @@ body {
   border-color: #1890ff;
 }
 .alert {
-  margin: 12px 16px;
+  margin: 12px 20px 0;
   padding: 12px 16px;
-  border-radius: 4px;
+  border-radius: 8px;
   font-size: 14px;
   flex-shrink: 0;
 }
 .alert-error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
 .loading { padding: 24px; text-align: center; color: #666; flex-shrink: 0; }
-.toolbar {
+
+/* —— 仪表盘：上图 (~62vh) + 下图 (~30vh) —— */
+.results-dashboard {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) clamp(220px, 30vh, 300px);
+  gap: 16px;
+  padding: 12px 20px 20px;
+  overflow: hidden;
+}
+
+.panel-card {
+  background: #fff;
+  border: 1px solid #e4e7ec;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel-card__head {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e8e8e8;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0f2f5;
   flex-shrink: 0;
+  background: #fafbfc;
 }
-.toolbar .compare-btn {
+
+.panel-card__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2937;
+  letter-spacing: 0.02em;
+}
+
+.panel-card__hint {
+  font-size: 12px;
+  color: #8c8c8c;
+}
+
+.panel-card__subtitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1890ff;
+  margin: 0;
+  text-align: right;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-card__body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+/* 地图卡片顶栏：标题 + 控制条 */
+.panel-card__head--map {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px 16px 12px;
+}
+
+.panel-card__head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-map .toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.panel-map .toolbar .compare-btn {
   margin-left: auto;
 }
+
 .metric-group { display: flex; gap: 8px; }
 .metric-btn {
-  width: 40px; height: 40px; border-radius: 50%; border: 1px solid #d9d9d9;
-  background: #fff; font-size: 12px; cursor: pointer; color: #333;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid #d9d9d9;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  color: #333;
 }
 .metric-btn:hover { border-color: #1890ff; color: #1890ff; }
 .metric-btn.active {
-  background: #1890ff; color: #fff; border-color: #1890ff;
+  background: #1890ff;
+  color: #fff;
+  border-color: #1890ff;
 }
-.map-stage {
+
+.time-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   flex: 1;
+  min-width: 200px;
+  max-width: 520px;
+}
+.time-label { font-size: 13px; color: #666; white-space: nowrap; }
+#hourSlider { flex: 1; min-width: 120px; }
+.hour-label {
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+  color: #1f2937;
+}
+
+/* 地图卡片：占网格第一行，Leaflet 铺满 body */
+.panel-map {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
-.map-workspace {
+
+.panel-card__body--map {
+  background: #e8ecf0;
   flex: 1;
   min-height: 0;
+  position: relative;
+}
+
+.map-workspace {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  width: 100%;
-  height: 100%;
 }
+
 .map-panel {
   position: relative;
   background: #e8ecf0;
@@ -111,9 +227,17 @@ body {
   flex: 1;
 }
 .map-badge {
-  position: absolute; top: 8px; left: 8px; z-index: 2100;
-  background: #1890ff; color: #fff; font-size: 12px;
-  padding: 4px 12px; border-radius: 4px; pointer-events: none;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2100;
+  background: #1890ff;
+  color: #fff;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 .map-container {
   flex: 1;
@@ -122,77 +246,196 @@ body {
   height: 100%;
 }
 .map-legend {
-  position: absolute; bottom: 12px; left: 12px; z-index: 2100;
-  background: rgba(255,255,255,0.95); border-radius: 6px;
-  padding: 10px 12px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
-  max-width: 200px;
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2100;
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  border: 1px solid #e8e8e8;
+  max-width: 220px;
 }
 .map-legend h4 { font-size: 13px; margin-bottom: 8px; font-weight: 600; }
 .legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .legend-swatch {
-  width: 24px; height: 8px; border-radius: 2px; flex-shrink: 0;
+  width: 24px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
 }
+
+/* 时序图卡片：占网格第二行，贴底 */
+.panel-chart {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-card__body--chart {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px 12px;
+  min-height: 0;
+}
+
+.time-series-placeholder {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: #999;
+  text-align: center;
+  padding: 24px 16px;
+  margin: 0;
+}
+
+.panel-chart.has-chart .time-series-placeholder {
+  display: none;
+}
+
+.time-series-chart-wrap {
+  flex: 1;
+  min-height: 200px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 折线图当前时刻指示线（可拖动） */
+.chart-time-scrubber {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.chart-time-scrubber__line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #ff4d4f;
+  box-shadow: 0 0 0 2px rgba(255, 77, 79, 0.2);
+  pointer-events: none;
+}
+
+.chart-time-scrubber__label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -100%);
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ff4d4f;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #ffccc7;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-time-scrubber__handle {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 12px;
+  height: 36px;
+  margin: -18px 0 0 -6px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  background: #ff4d4f;
+  cursor: ew-resize;
+  pointer-events: auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+.chart-time-scrubber__handle:hover {
+  background: #cf1322;
+}
+
+.chart-time-scrubber__handle:focus-visible {
+  outline: 2px solid #1890ff;
+  outline-offset: 2px;
+}
+
+.time-series-chart-wrap.is-scrubbing {
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.time-series-chart-wrap[hidden] {
+  display: none !important;
+}
+
+.time-series-chart-wrap canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.panel-card__subtitle[hidden] {
+  display: none;
+}
+
+/* 弹窗与标记 */
 .measure-marker {
-  background: transparent; border: none; font-size: 18px;
-  text-align: center; line-height: 24px; cursor: pointer;
+  background: transparent;
+  border: none;
+  font-size: 18px;
+  text-align: center;
+  line-height: 24px;
+  cursor: pointer;
 }
 .measure-marker .measure-icon { pointer-events: none; }
 .measure-detail-popup .leaflet-popup-content {
-  margin: 10px 12px; font-size: 13px; line-height: 1.6;
+  margin: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
 }
 .measure-detail-popup .measure-section { margin-top: 10px; }
 .measure-detail-popup .measure-section:first-of-type { margin-top: 6px; }
 .measure-detail-popup .measure-section-title {
-  font-weight: 600; margin-bottom: 6px; color: #333;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: #333;
 }
 .measure-detail-popup .measure-row { margin-bottom: 4px; }
 .measure-detail-popup .measure-label {
-  display: inline-block; min-width: 52px; color: #666;
+  display: inline-block;
+  min-width: 52px;
+  color: #666;
 }
 .measure-detail-popup .measure-empty { color: #999; }
 .link-result-popup .leaflet-popup-content {
-  margin: 10px 12px; font-size: 13px; line-height: 1.5;
+  margin: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .link-result-popup .popup-title { font-weight: 600; margin-bottom: 6px; }
 
-.time-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e8e8e8;
-  flex-shrink: 0;
+@media (max-width: 768px) {
+  .results-dashboard {
+    grid-template-rows: minmax(280px, 1fr) clamp(200px, 28vh, 260px);
+    padding: 10px 12px 16px;
+    gap: 12px;
+  }
+  .panel-map .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .panel-map .toolbar .compare-btn {
+    margin-left: 0;
+    align-self: flex-end;
+  }
+  .time-toolbar {
+    max-width: none;
+  }
 }
-.time-label { font-size: 13px; color: #666; white-space: nowrap; }
-#hourSlider { flex: 1; max-width: 480px; }
-.hour-label {
-  font-size: 14px;
-  font-weight: 600;
-  min-width: 48px;
-  font-variant-numeric: tabular-nums;
-}
-.time-series-panel {
-  flex-shrink: 0;
-  height: 240px;
-  background: #fff;
-  border-top: 1px solid #e8e8e8;
-  padding: 8px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.time-series-placeholder {
-  font-size: 13px;
-  color: #999;
-  text-align: center;
-  padding: 80px 16px;
-}
-.time-series-panel.has-chart .time-series-placeholder { display: none; }
-.time-series-head h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
-.time-series-chart-wrap {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-}
-.time-series-chart-wrap canvas { width: 100% !important; height: 100% !important; }
