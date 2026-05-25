@@ -15,7 +15,7 @@
         "Tests pass: python -c \"from scripts.gen_link_results_timeseries import build_diurnal_profile; p=build_diurnal_profile(24); assert len(p['flow'])==24 and p['flow'][8]>=p['flow'][2]\" exits 0"
       ],
       "priority": 1,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
@@ -31,13 +31,13 @@
         "Tests pass: python scripts/gen_link_results_timeseries.py --baseline exits 0"
       ],
       "priority": 2,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
       "id": "US-003",
       "title": "生成 link_results_1.csv（simu_no=1）",
-      "description": "作为演示数据工程师，我希望 link_results_1.csv 在 24 个时刻均体现 link_measures simu_no=1 的措施影响，以便方案 1 任意时刻对比基准均有可见差异。",
+      "description": "作为演示数据工程师，我希望 link_results_1.csv 在 24 个时刻均体现 link_measures.csv 中 simu_no=1 的措施影响，以便方案 1 在任意时刻对比基准均有可见差异。",
       "acceptanceCriteria": [
         "措施固定 link_id=1 事故禁行、link_id=2 拥堵费（与 data/link_measures.csv 一致），不重新随机选点",
         "复用 gen_demo_plan 的 BFS/decay/build_impacts；影响系数全天 24 步恒定（不随时段变化）",
@@ -46,7 +46,7 @@
         "Tests pass: python scripts/gen_link_results_timeseries.py --plan 1 exits 0"
       ],
       "priority": 3,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
@@ -61,13 +61,13 @@
         "Tests pass: python scripts/gen_demo_plan.py exits 0"
       ],
       "priority": 4,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
       "id": "US-005",
       "title": "前端按 TIMEINT 聚合着色",
-      "description": "作为交通分析师，我希望地图仅展示当前选中小时的聚合指标，而不是全天混合值。",
+      "description": "作为交通分析师，我希望拖动时间滑块时地图展示对应小时的聚合指标，而不是全天混合值。",
       "acceptanceCriteria": [
         "js/map-results.js 保留原始行数据；aggregateResults(rows, timeint) 仅聚合匹配时段",
         "hour 0 对应 TIMEINT 0-3600；启动时解析并排序 24 个 distinct TIMEINT",
@@ -77,7 +77,7 @@
         "本地 python -m http.server 启动后 index.html?simu_no=15 无控制台报错"
       ],
       "priority": 5,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
@@ -93,7 +93,7 @@
         "本地 python -m http.server 启动后拖动滑块无控制台报错"
       ],
       "priority": 6,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
@@ -109,7 +109,7 @@
         "本地 python -m http.server 启动后点击路段与滑块联动无控制台报错"
       ],
       "priority": 7,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
@@ -123,7 +123,7 @@
         "Tests pass: 三份生成命令在 README 中可逐条复制执行"
       ],
       "priority": 8,
-      "passes": false,
+      "passes": true,
       "notes": ""
     }
   ]

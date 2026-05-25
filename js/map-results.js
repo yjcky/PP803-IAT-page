@@ -64,6 +64,14 @@
   let linkMeasures = [];
   let currentMetric = "speed";
   let viewMode = "single";
+  let baselineRowsAll = [];
+  let planRowsAll = [];
+  let sortedTimeints = [];
+  let currentHour = 8;
+  let timeSeriesChart = null;
+  let selectedChartLinkId = null;
+  let hourlyCacheBaseline = {};
+  let hourlyCachePlan = {};
 
   let mapPlan = null;
   let mapBaseline = null;
@@ -161,9 +169,36 @@
     return !isNaN(last) && last > 0 ? last : 1;
   }
 
-  function aggregateResults(rows) {
+  function timeintFromHour(h) {
+    const start = h * 3600;
+    return `${start}-${start + 3600}`;
+  }
+
+  function hourFromTimeint(timeint) {
+    const m = String(timeint).match(/^(\d+)-/);
+    if (!m) return 0;
+    return Math.min(23, Math.max(0, Math.floor(parseInt(m[1], 10) / 3600)));
+  }
+
+  function parseSortedTimeints(rows) {
+    const set = new Set();
+    rows.forEach((row) => {
+      if (row.TIMEINT) set.add(row.TIMEINT.trim());
+    });
+    return Array.from(set).sort((a, b) => hourFromTimeint(a) - hourFromTimeint(b));
+  }
+
+  function getCurrentTimeint() {
+    if (sortedTimeints.length === 0) return null;
+    const want = timeintFromHour(currentHour);
+    if (sortedTimeints.includes(want)) return want;
+    return sortedTimeints[currentHour] || sortedTimeints[0];
+  }
+
+  function aggregateResults(rows, timeintFilter) {
     const byLink = {};
     rows.forEach((row) => {
+      if (timeintFilter && row.TIMEINT !== timeintFilter) return;
       const linkId = parseInt(row.LINK_ID, 10);
       if (isNaN(linkId)) return;
       const len = segmentLength(row.LINKEVALSEGMENT);
@@ -217,6 +252,243 @@
       };
     });
     return out;
+  }
+
+  function rebuildLinkMetrics() {
+    const tint = getCurrentTimeint();
+    baselineByLink = aggregateResults(baselineRowsAll, tint);
+    planByLink = aggregateResults(planRowsAll, tint);
+  }
+
+  function buildHourlySeriesForLink(linkId, rows) {
+    const series = { volume: [], speed: [], delay: [] };
+    for (let h = 0; h < 24; h++) {
+      const tint = sortedTimeints.length
+        ? sortedTimeints[h] || timeintFromHour(h)
+        : timeintFromHour(h);
+      const agg = aggregateResults(rows, tint);
+      const m = agg[linkId];
+      series.volume.push(m && m.volume != null ? m.volume : null);
+      series.speed.push(m && m.speed != null ? m.speed : null);
+      series.delay.push(m && m.delay != null ? m.delay : null);
+    }
+    return series;
+  }
+
+  function getHourlySeries(linkId, source) {
+    const cache = source === "baseline" ? hourlyCacheBaseline : hourlyCachePlan;
+    const rows = source === "baseline" ? baselineRowsAll : planRowsAll;
+    if (!cache[linkId]) cache[linkId] = buildHourlySeriesForLink(linkId, rows);
+    return cache[linkId];
+  }
+
+  function formatHourLabel(h) {
+    return `${String(h).padStart(2, "0")}:00`;
+  }
+
+  function updateHourUi() {
+    const slider = document.getElementById("hourSlider");
+    const label = document.getElementById("hourLabel");
+    if (slider) {
+      slider.value = String(currentHour);
+      slider.setAttribute("aria-valuenow", String(currentHour));
+    }
+    if (label) label.textContent = formatHourLabel(currentHour);
+  }
+
+  function setCurrentHour(h) {
+    const nh = Math.min(23, Math.max(0, parseInt(h, 10) || 0));
+    if (currentHour === nh && baselineByLink && Object.keys(baselineByLink).length) {
+      renderTimeSeriesChart();
+      return;
+    }
+    currentHour = nh;
+    updateHourUi();
+    rebuildLinkMetrics();
+    refreshMapStyles();
+    renderTimeSeriesChart();
+  }
+
+  function getHourFromUrl() {
+    const raw = new URLSearchParams(global.location.search).get("hour");
+    if (raw == null || raw === "") return 8;
+    const n = parseInt(raw, 10);
+    if (isNaN(n) || n < 0 || n > 23) return 8;
+    return n;
+  }
+
+  function renderTimeSeriesChart() {
+    const panel = document.getElementById("timeSeriesPanel");
+    const placeholder = panel && panel.querySelector(".time-series-placeholder");
+    const head = document.querySelector(".time-series-head");
+    const wrap = document.querySelector(".time-series-chart-wrap");
+    const titleEl = document.getElementById("timeSeriesTitle");
+    const canvas = document.getElementById("timeSeriesChart");
+    if (!panel || !canvas || typeof Chart === "undefined") return;
+
+    if (selectedChartLinkId == null) {
+      panel.classList.remove("has-chart");
+      if (placeholder) placeholder.hidden = false;
+      if (head) head.hidden = true;
+      if (wrap) wrap.hidden = true;
+      if (timeSeriesChart) {
+        timeSeriesChart.destroy();
+        timeSeriesChart = null;
+      }
+      return;
+    }
+
+    const link = baseLinks.find((l) => l.link_id === selectedChartLinkId);
+    const labels = Array.from({ length: 24 }, (_, i) => formatHourLabel(i));
+    const baseS = getHourlySeries(selectedChartLinkId, "baseline");
+    const planS = getHourlySeries(selectedChartLinkId, "plan");
+
+    panel.classList.add("has-chart");
+    if (placeholder) placeholder.hidden = true;
+    if (head) head.hidden = false;
+    if (wrap) wrap.hidden = false;
+    if (titleEl) titleEl.textContent = formatRoadName(link);
+
+    const datasets = [];
+    if (viewMode === "compare" && baseS) {
+      datasets.push(
+        {
+          label: "基准流量",
+          data: baseS.volume,
+          borderColor: "#9b59d4",
+          backgroundColor: "transparent",
+          yAxisID: "yVolume",
+          tension: 0.25,
+          pointRadius: 0
+        },
+        {
+          label: "方案流量",
+          data: planS ? planS.volume : [],
+          borderColor: "#6a1b9a",
+          backgroundColor: "transparent",
+          yAxisID: "yVolume",
+          tension: 0.25,
+          pointRadius: 0
+        },
+        {
+          label: "基准速度",
+          data: baseS.speed,
+          borderColor: "#e57373",
+          borderDash: [4, 4],
+          yAxisID: "ySpeed",
+          tension: 0.25,
+          pointRadius: 0
+        },
+        {
+          label: "方案速度",
+          data: planS ? planS.speed : [],
+          borderColor: "#c62828",
+          yAxisID: "ySpeed",
+          tension: 0.25,
+          pointRadius: 0
+        },
+        {
+          label: "基准延误",
+          data: baseS.delay,
+          borderColor: "#ffb74d",
+          borderDash: [6, 4],
+          yAxisID: "yDelay",
+          tension: 0.25,
+          pointRadius: 0
+        },
+        {
+          label: "方案延误",
+          data: planS ? planS.delay : [],
+          borderColor: "#ef6c00",
+          borderDash: [2, 2],
+          yAxisID: "yDelay",
+          tension: 0.25,
+          pointRadius: 0
+        }
+      );
+    } else if (planS) {
+      datasets.push(
+        {
+          label: "流量",
+          data: planS.volume,
+          borderColor: "#2e7d32",
+          yAxisID: "yVolume",
+          tension: 0.25,
+          pointRadius: 1
+        },
+        {
+          label: "速度",
+          data: planS.speed,
+          borderColor: "#c62828",
+          yAxisID: "ySpeed",
+          tension: 0.25,
+          pointRadius: 1
+        },
+        {
+          label: "延误",
+          data: planS.delay,
+          borderColor: "#ef6c00",
+          borderDash: [6, 4],
+          yAxisID: "yDelay",
+          tension: 0.25,
+          pointRadius: 1
+        }
+      );
+    }
+
+    const idx = currentHour;
+    datasets.forEach((ds) => {
+      ds.pointRadius = (ds.data || []).map((_, i) => (i === idx ? 5 : 0));
+      ds.pointHoverRadius = 6;
+    });
+
+    if (timeSeriesChart) timeSeriesChart.destroy();
+    timeSeriesChart = new Chart(canvas, {
+      type: "line",
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 280 },
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } }
+        },
+        scales: {
+          x: { title: { display: true, text: "时刻" } },
+          yVolume: {
+            type: "linear",
+            position: "left",
+            title: { display: true, text: "流量" }
+          },
+          ySpeed: {
+            type: "linear",
+            position: "right",
+            title: { display: true, text: "速度" },
+            grid: { drawOnChartArea: false }
+          },
+          yDelay: {
+            type: "linear",
+            position: "right",
+            title: { display: true, text: "延误 %" },
+            grid: { drawOnChartArea: false }
+          }
+        }
+      }
+    });
+  }
+
+  function selectLinkForChart(linkId) {
+    selectedChartLinkId = linkId;
+    renderTimeSeriesChart();
+  }
+
+  function bindTimeToolbar() {
+    const slider = document.getElementById("hourSlider");
+    if (!slider) return;
+    slider.addEventListener("input", () => {
+      setCurrentHour(parseInt(slider.value, 10));
+    });
   }
 
   function getMetricValue(metrics, metric) {
@@ -387,6 +659,7 @@
             L.DomEvent.stopPropagation(e);
             const popupSide =
               side === "baseline" ? "baseline" : "plan";
+            selectLinkForChart(link.link_id);
             openPopupForLink(map, link.link_id, e.latlng, popupSide);
           });
           linkLayer.addLayer(pl);
@@ -503,6 +776,7 @@
         const marker = L.marker(latLng, { icon, interactive: true });
         marker.on("click", (e) => {
           L.DomEvent.stopPropagation(e);
+          selectLinkForChart(m.link_id);
           openMeasurePopup(m, latLng, map);
         });
         marker.addTo(layer);
@@ -635,6 +909,7 @@
       await initSingleMap();
     }
     refreshMapStyles();
+    renderTimeSeriesChart();
     requestAnimationFrame(() => {
       if (mapPlan) mapPlan.invalidateSize();
       if (mapBaseline) mapBaseline.invalidateSize();
@@ -648,6 +923,7 @@
         btn.classList.add("active");
         currentMetric = btn.getAttribute("data-metric");
         refreshMapStyles();
+        renderTimeSeriesChart();
       });
     });
     const btnCompare = document.getElementById("btnCompare");
@@ -781,8 +1057,15 @@
       }))
       .filter((l) => l.coords.length >= 2 && !isNaN(l.link_id));
 
-    baselineByLink = aggregateResults(baseRows);
-    planByLink = aggregateResults(planRows);
+    baselineRowsAll = baseRows;
+    planRowsAll = planRows;
+    sortedTimeints = parseSortedTimeints(
+      baselineRowsAll.length ? baselineRowsAll : planRowsAll
+    );
+    currentHour = getHourFromUrl();
+    hourlyCacheBaseline = {};
+    hourlyCachePlan = {};
+    rebuildLinkMetrics();
 
     linkMeasures = measureRows;
 
@@ -791,8 +1074,11 @@
 
     document.getElementById("loadingBox").hidden = true;
     document.getElementById("toolbar").hidden = false;
+    document.getElementById("timeToolbar").hidden = false;
     document.getElementById("mapStage").hidden = false;
 
+    updateHourUi();
+    bindTimeToolbar();
     bindToolbar();
     updateCompareButton();
     await setViewMode("single");

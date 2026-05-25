@@ -180,6 +180,16 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | `link_results_1.csv` | `SIMU_NO=1` |
 | `link_results_N.csv` | `SIMU_NO=N` |
 
+### 5.5 24 小时时段（演示数据）
+
+| 项 | 约定 |
+|----|------|
+| 步长 | 1 小时 1 步，共 **24** 个 `TIMEINT` |
+| 编码 | 秒区间：`0-3600`、`3600-7200`、…、`82800-86400` |
+| 行数 | 约 `分段行数 × 24`（全路网约 **92,688** 行/文件） |
+| 生成 | `python scripts/gen_link_results_timeseries.py --baseline --force` 等，见 [data/README.md](../data/README.md) |
+| 前端 | `index.html?hour=8` 选择当前小时；地图与折线图按该 `TIMEINT` 聚合 |
+
 ---
 
 ## 6. plans.csv

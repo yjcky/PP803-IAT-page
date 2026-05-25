@@ -334,12 +334,14 @@ def aggregate(path):
     return d
 
 
-def write_measures(accidents, toll, links, result_file="link_results_15.csv"):
+def write_measures(accidents, toll, links, simu_no=15, result_file=None):
+    if result_file is None:
+        result_file = f"link_results_{simu_no}.csv"
     rows = []
     for lid in accidents:
         rows.append(
             {
-                "simu_no": 15,
+                "simu_no": simu_no,
                 "link_id": lid,
                 "is_prohibited": 1,
                 "prohibited_lanes": prohibited_lanes_for(links[lid]),
@@ -351,7 +353,7 @@ def write_measures(accidents, toll, links, result_file="link_results_15.csv"):
     if toll is not None:
         rows.append(
             {
-                "simu_no": 15,
+                "simu_no": simu_no,
                 "link_id": toll,
                 "is_prohibited": 0,
                 "prohibited_lanes": "",
@@ -384,12 +386,40 @@ def merge_link_measures(new_rows):
         w.writerows(rows)
 
 
-def generate_result(out_path, seed=20260525):
+def load_measures_for_simu(simu_no: int):
+    """Read accident/toll link ids from link_measures.csv for a simu_no."""
+    path = DATA / "link_measures.csv"
+    accidents = []
+    toll = None
+    with open(path, encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            if int(row["simu_no"]) != simu_no:
+                continue
+            lid = int(row["link_id"])
+            if row.get("is_prohibited") in ("1", 1, True):
+                accidents.append(lid)
+            elif row.get("has_congestion_fee") in ("1", 1, True):
+                toll = lid
+    return accidents, toll
+
+
+def generate_result(
+    out_path,
+    seed=20260525,
+    simu_no: int = 15,
+    merge_measures: bool = False,
+    accidents=None,
+    toll=None,
+):
     random.seed(seed)
     links, adj = load_network()
     vol, _ = load_baseline_stats()
-    accidents, toll, center_info = pick_event_links(links, adj, vol, seed=seed)
-    if len(accidents) < 1:
+    if accidents is None or (not accidents and toll is None):
+        accidents, toll, center_info = pick_event_links(links, adj, vol, seed=seed)
+    else:
+        mx, my, radius = network_center(links, vol)
+        center_info = (mx, my, radius)
+    if len(accidents) < 1 and toll is None:
         raise RuntimeError("Could not pick accident links")
 
     mx, my, central_radius = center_info
@@ -423,8 +453,9 @@ def generate_result(out_path, seed=20260525):
         w.writeheader()
         w.writerows(rows_out)
 
-    measure_rows = write_measures(accidents, toll, links)
-    merge_link_measures(measure_rows)
+    if merge_measures:
+        measure_rows = write_measures(accidents, toll, links, simu_no=simu_no)
+        merge_link_measures(measure_rows)
 
     b, a = aggregate(BASE), aggregate(out_path)
     impacted = set()
@@ -467,4 +498,27 @@ def generate_result(out_path, seed=20260525):
 
 
 if __name__ == "__main__":
-    generate_result(DATA / "link_results_15.csv")
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Generate plan result from 24h baseline")
+    parser.add_argument(
+        "--simu",
+        type=int,
+        default=15,
+        help="simu_no (default 15; uses link_measures when available)",
+    )
+    parser.add_argument(
+        "--merge-measures",
+        action="store_true",
+        help="Rewrite link_measures.csv for picked links",
+    )
+    args = parser.parse_args()
+    acc, toll = load_measures_for_simu(args.simu)
+    out = DATA / f"link_results_{args.simu}.csv"
+    generate_result(
+        out,
+        simu_no=args.simu,
+        merge_measures=args.merge_measures,
+        accidents=acc if acc else None,
+        toll=toll,
+    )

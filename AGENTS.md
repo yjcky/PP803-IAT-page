@@ -16,7 +16,7 @@
 
 ## 前端
 
-- 方案列表：`plans.html`；预测结果：`index.html?simu_no=N` + `js/map-results.js`（基准 `link_results_0.csv`，方案取自 `plans.result_file`）
+- 方案列表：`plans.html`；预测结果：`index.html?simu_no=N&hour=H` + `js/map-results.js`（基准/方案 `link_results_*.csv` 含 **24 个 TIMEINT/天**，时刻滑块 + 路段折线图）
 - 地图：Leaflet 1.7.1 + `js/map-overview.js`（V3 `parseWKT` 原样移植）
 - 路段措施：`MapOverview.showPopup` + `.link-measure-popup`；`link_measures.csv` 含 `prohibited_lanes`、`RESULT_FILE`（指向 `link_results_N.csv`）等
 - 路网页右栏：`#linkInfoPanel` 只读展示方案/道路信息（`updateLinkInfoPanel`）；与地图弹窗并存

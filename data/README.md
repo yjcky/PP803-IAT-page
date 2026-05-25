@@ -28,5 +28,19 @@
 
 ## 预测结果页演示
 
-- 访问 `index.html?simu_no=1` 查看方案 1 的预测结果（基准 `link_results_0.csv`，方案 `link_results_1.csv`）。
-- 演示措施点见 `link_measures.csv` 中 `simu_no=1` 的记录（如 `link_id` 1、2）。
+- 访问 `index.html?simu_no=1` 或 `index.html?simu_no=15&hour=8`（`hour` 0–23，默认 8）。
+- 基准 `link_results_0.csv`、方案 `link_results_1.csv` / `link_results_15.csv` 均为 **24 小时 × 分段**（约 9.2 万行/文件）。
+
+## 重新生成 24 小时结果（随机种子 `20260525`）
+
+生成前建议备份 `data/link_results_0.csv`。首次生成会把当前单时段文件备份为 `link_results_0.csv.bak` 作分段模板。
+
+```bash
+python scripts/gen_link_results_timeseries.py --baseline --force
+python scripts/gen_link_results_timeseries.py --plan 1 --force
+python scripts/gen_demo_plan.py --simu 15
+```
+
+- `--baseline`：写入 `link_results_0.csv`（3758 link，24 个 `TIMEINT`：`0-3600` … `82800-86400`）
+- `--plan 1`：由基准生成 `link_results_1.csv`（措施 link 1/2，见 `link_measures.csv`）
+- `gen_demo_plan.py --simu 15`：由基准生成 `link_results_15.csv`（默认不覆盖 `link_measures.csv`）

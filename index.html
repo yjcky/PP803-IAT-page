@@ -33,6 +33,23 @@
     >对比</button>
   </div>
 
+  <div class="time-toolbar" id="timeToolbar" hidden>
+    <label for="hourSlider" class="time-label">时刻</label>
+    <input
+      type="range"
+      id="hourSlider"
+      min="0"
+      max="23"
+      value="8"
+      step="1"
+      aria-valuemin="0"
+      aria-valuemax="23"
+      aria-valuenow="8"
+      aria-label="选择小时"
+    />
+    <span id="hourLabel" class="hour-label">08:00</span>
+  </div>
+
   <main class="map-stage" id="mapStage" hidden>
     <div class="map-workspace" id="mapWorkspace">
       <div class="map-panel map-panel-baseline" id="panelBaseline">
@@ -46,8 +63,18 @@
         <div class="map-legend" id="legendPlan"></div>
       </div>
     </div>
+    <section id="timeSeriesPanel" class="time-series-panel" aria-label="路段时序">
+      <p class="time-series-placeholder">点击地图路段查看 24 小时时序</p>
+      <div class="time-series-head" hidden>
+        <h3 id="timeSeriesTitle"></h3>
+      </div>
+      <div class="time-series-chart-wrap" hidden>
+        <canvas id="timeSeriesChart" height="220"></canvas>
+      </div>
+    </section>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
   <script src="js/map-results.js"></script>
   <script>

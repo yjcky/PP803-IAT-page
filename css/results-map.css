@@ -154,3 +154,45 @@ body {
   margin: 10px 12px; font-size: 13px; line-height: 1.5;
 }
 .link-result-popup .popup-title { font-weight: 600; margin-bottom: 6px; }
+
+.time-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: #fff;
+  border-bottom: 1px solid #e8e8e8;
+  flex-shrink: 0;
+}
+.time-label { font-size: 13px; color: #666; white-space: nowrap; }
+#hourSlider { flex: 1; max-width: 480px; }
+.hour-label {
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+.time-series-panel {
+  flex-shrink: 0;
+  height: 240px;
+  background: #fff;
+  border-top: 1px solid #e8e8e8;
+  padding: 8px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.time-series-placeholder {
+  font-size: 13px;
+  color: #999;
+  text-align: center;
+  padding: 80px 16px;
+}
+.time-series-panel.has-chart .time-series-placeholder { display: none; }
+.time-series-head h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.time-series-chart-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.time-series-chart-wrap canvas { width: 100% !important; height: 100% !important; }
