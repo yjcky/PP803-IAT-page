@@ -72,6 +72,10 @@
   let selectedChartLinkId = null;
   let hourlyCacheBaseline = {};
   let hourlyCachePlan = {};
+  /** 当前时刻/指标下的动态图例区间（着色与左下角图例共用） */
+  let activeLegendItems = LEGEND_CONFIG.speed.items;
+  let activeLegendItemsPlan = LEGEND_CONFIG.speed.items;
+  let activeLegendItemsBaseline = LEGEND_CONFIG.speed.items;
 
   let mapPlan = null;
   let mapBaseline = null;
@@ -188,17 +192,23 @@
     return Array.from(set).sort((a, b) => hourFromTimeint(a) - hourFromTimeint(b));
   }
 
+  function normTimeint(t) {
+    return String(t == null ? "" : t).trim();
+  }
+
   function getCurrentTimeint() {
     if (sortedTimeints.length === 0) return null;
     const want = timeintFromHour(currentHour);
-    if (sortedTimeints.includes(want)) return want;
-    return sortedTimeints[currentHour] || sortedTimeints[0];
+    const normalized = sortedTimeints.map(normTimeint);
+    if (normalized.includes(want)) return want;
+    return normalized[currentHour] || normalized[0];
   }
 
   function aggregateResults(rows, timeintFilter) {
+    const tint = timeintFilter ? normTimeint(timeintFilter) : null;
     const byLink = {};
     rows.forEach((row) => {
-      if (timeintFilter && row.TIMEINT !== timeintFilter) return;
+      if (tint && normTimeint(row.TIMEINT) !== tint) return;
       const linkId = parseInt(row.LINK_ID, 10);
       if (isNaN(linkId)) return;
       const len = segmentLength(row.LINKEVALSEGMENT);
@@ -264,7 +274,7 @@
     const series = { volume: [], speed: [], delay: [] };
     for (let h = 0; h < 24; h++) {
       const tint = sortedTimeints.length
-        ? sortedTimeints[h] || timeintFromHour(h)
+        ? normTimeint(sortedTimeints[h]) || timeintFromHour(h)
         : timeintFromHour(h);
       const agg = aggregateResults(rows, tint);
       const m = agg[linkId];
@@ -298,14 +308,15 @@
 
   function setCurrentHour(h) {
     const nh = Math.min(23, Math.max(0, parseInt(h, 10) || 0));
-    if (currentHour === nh && baselineByLink && Object.keys(baselineByLink).length) {
-      renderTimeSeriesChart();
-      return;
-    }
+    const hourChanged = currentHour !== nh;
     currentHour = nh;
     updateHourUi();
-    rebuildLinkMetrics();
-    refreshMapStyles();
+    if (hourChanged) {
+      hourlyCacheBaseline = {};
+      hourlyCachePlan = {};
+      rebuildLinkMetrics();
+      refreshMapStyles();
+    }
     renderTimeSeriesChart();
   }
 
@@ -496,21 +507,103 @@
     return metrics[metric];
   }
 
-  function styleForValue(value, metric) {
+  function collectMetricValues(byLink, metric) {
+    const values = [];
+    Object.keys(byLink).forEach((id) => {
+      const v = getMetricValue(byLink[id], metric);
+      if (v != null && !isNaN(v)) values.push(v);
+    });
+    return values;
+  }
+
+  function quantile(sorted, p) {
+    if (!sorted.length) return 0;
+    const idx = Math.min(
+      sorted.length - 1,
+      Math.max(0, Math.floor(p * (sorted.length - 1)))
+    );
+    return sorted[idx];
+  }
+
+  /** 按当前时刻路网数值分档，使 4–20 km/h 等演示数据也能随小时变色 */
+  function computeDynamicLegendItems(byLink, metric) {
+    const values = collectMetricValues(byLink, metric).sort((a, b) => a - b);
+    if (!values.length) return LEGEND_CONFIG[metric].items;
+
+    if (metric === "volume") {
+      const b1 = quantile(values, 0.33);
+      const b2 = quantile(values, 0.66);
+      return [
+        { label: `≤${b1.toFixed(0)}`, color: "#d8b4f8", min: -Infinity, max: b1 },
+        { label: `${b1.toFixed(0)}–${b2.toFixed(0)}`, color: "#9b59d4", min: b1, max: b2 },
+        { label: `>${b2.toFixed(0)}`, color: "#6a1b9a", min: b2, max: Infinity }
+      ];
+    }
+
+    if (metric === "delay") {
+      const b1 = quantile(values, 0.33);
+      const b2 = quantile(values, 0.66);
+      return [
+        { label: `<${b1.toFixed(1)}%`, color: "#00aa00", min: -Infinity, max: b1 },
+        {
+          label: `${b1.toFixed(1)}–${b2.toFixed(1)}%`,
+          color: "#cccc00",
+          min: b1,
+          max: b2
+        },
+        { label: `≥${b2.toFixed(1)}%`, color: "#cc0000", min: b2, max: Infinity }
+      ];
+    }
+
+    const colors = ["#00aa00", "#88cc00", "#cccc00", "#ff8800", "#cc0000"];
+    const cuts = [0, 0.2, 0.4, 0.6, 0.8].map((p) => quantile(values, p));
+    const top = values[values.length - 1];
+    const items = [];
+    for (let i = 0; i < 5; i++) {
+      const min = cuts[i];
+      const max = i < 4 ? cuts[i + 1] : Infinity;
+      const label =
+        i < 4
+          ? `${min.toFixed(1)}–${cuts[i + 1].toFixed(1)}`
+          : `≥${min.toFixed(1)}`;
+      items.push({
+        label,
+        color: colors[i],
+        min,
+        max: i < 4 ? max : Infinity
+      });
+    }
+    items[4].min = cuts[4];
+    items[4].max = Infinity;
+    items[4].label = `≥${cuts[4].toFixed(1)}`;
+    if (top > cuts[4]) items[4].label = `≥${cuts[4].toFixed(1)}`;
+    return items;
+  }
+
+  function updateActiveLegend() {
+    activeLegendItemsPlan = computeDynamicLegendItems(planByLink, currentMetric);
+    activeLegendItemsBaseline = computeDynamicLegendItems(
+      baselineByLink,
+      currentMetric
+    );
+    activeLegendItems = activeLegendItemsPlan;
+  }
+
+  function styleForValue(value, metric, legendItems) {
     if (value == null || isNaN(value)) {
       return { color: "#bbbbbb", weight: 2 };
     }
+    const items = legendItems || activeLegendItems || LEGEND_CONFIG[metric].items;
     if (metric === "volume") {
-      const cfg = LEGEND_CONFIG.volume.items;
-      let color = cfg[0].color;
-      for (let i = 0; i < cfg.length; i++) {
-        if (value >= cfg[i].min && value < cfg[i].max) color = cfg[i].color;
-        if (cfg[i].max === Infinity && value >= cfg[i].min) color = cfg[i].color;
+      let color = items[0].color;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (value >= it.min && value < it.max) color = it.color;
+        if (it.max === Infinity && value >= it.min) color = it.color;
       }
-      const w = Math.max(1, Math.min(10, 1 + (value / 1200)));
+      const w = Math.max(1, Math.min(10, 1 + value / 1200));
       return { color, weight: w };
     }
-    const items = LEGEND_CONFIG[metric].items;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (value >= it.min && value < it.max) {
@@ -520,13 +613,15 @@
         return { color: it.color, weight: 3 };
       }
     }
-    return { color: "#888888", weight: 2 };
+    return { color: items[items.length - 1].color, weight: 3 };
   }
 
   function styleForLink(linkId, dataSource) {
     const src = dataSource === "baseline" ? baselineByLink : planByLink;
+    const items =
+      dataSource === "baseline" ? activeLegendItemsBaseline : activeLegendItemsPlan;
     const v = getMetricValue(src[linkId], currentMetric);
-    return styleForValue(v, currentMetric);
+    return styleForValue(v, currentMetric, items);
   }
 
   function formatRoadName(link) {
@@ -541,13 +636,14 @@
     return value.toFixed(2);
   }
 
-  function renderLegend(containerId) {
+  function renderLegend(containerId, items) {
     const el = document.getElementById(containerId);
     if (!el) return;
     const cfg = LEGEND_CONFIG[currentMetric];
+    const legendItems = items || activeLegendItems || cfg.items;
     el.innerHTML =
       `<h4>${cfg.title}</h4>` +
-      cfg.items
+      legendItems
         .map(
           (it) =>
             `<div class="legend-row"><span class="legend-swatch" style="background:${it.color}"></span><span>${it.label}</span></div>`
@@ -557,9 +653,8 @@
 
   function updateAllLegends() {
     if (viewMode === "compare") {
-      renderLegend("legendBaseline");
-      const planLegend = document.getElementById("legendPlan");
-      if (planLegend) planLegend.innerHTML = "";
+      renderLegend("legendBaseline", activeLegendItemsBaseline);
+      renderLegend("legendPlan", activeLegendItemsPlan);
     } else {
       renderLegend("legendPlan");
     }
@@ -635,6 +730,7 @@
   }
 
   function refreshMapStyles() {
+    updateActiveLegend();
     applyStylesToMap(polylinePlan, "plan");
     if (viewMode === "compare" && polylineBaseline) {
       applyStylesToMap(polylineBaseline, "baseline");
