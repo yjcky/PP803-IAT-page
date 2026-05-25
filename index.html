@@ -24,29 +24,26 @@
       <button type="button" class="metric-btn active" data-metric="speed" title="速度">速度</button>
       <button type="button" class="metric-btn" data-metric="delay" title="延误">延误</button>
     </div>
-    <label class="compare-toggle">
-      <input type="checkbox" id="chkCompare" />
-      <span>对比视图</span>
-    </label>
+    <button
+      type="button"
+      class="compare-btn"
+      id="btnCompare"
+      title="左右分屏对比基准与事故模型"
+      aria-pressed="false"
+    >对比</button>
   </div>
 
   <main class="map-stage" id="mapStage" hidden>
-    <div class="view-single" id="viewSingle">
-      <div class="map-panel">
-        <span class="map-badge">交通组织方案</span>
-        <div id="mapPlan" class="map-container"></div>
-        <div class="map-legend" id="legendSingle"></div>
-      </div>
-    </div>
-    <div class="view-compare" id="viewCompare" hidden>
-      <div class="map-panel">
+    <div class="map-workspace" id="mapWorkspace">
+      <div class="map-panel map-panel-baseline" id="panelBaseline">
         <span class="map-badge">基准模型</span>
         <div id="mapBaseline" class="map-container"></div>
         <div class="map-legend" id="legendBaseline"></div>
       </div>
-      <div class="map-panel">
-        <span class="map-badge">交通组织方案</span>
-        <div id="mapPlanCompare" class="map-container"></div>
+      <div class="map-panel map-panel-plan" id="panelPlan">
+        <span class="map-badge" id="planBadge">事故模型</span>
+        <div id="mapPlan" class="map-container"></div>
+        <div class="map-legend" id="legendPlan"></div>
       </div>
     </div>
   </main>

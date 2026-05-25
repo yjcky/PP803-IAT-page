@@ -13,3 +13,4 @@ P011,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-
 P012,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,12,link_results_12.csv,晴天,2026-05-19,08:00
 P013,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,13,link_results_13.csv,晴天,2026-05-19,08:00
 P014,121,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-22 08:00,14,link_results_14.csv,晴天,2026-05-22,08:00
+P015,CBD网格中心双点事故+拥堵费联动,event_impact,Singapore-3M-Baseline,2026,tested,超级管理员,2026-05-25 11:00,15,link_results_15.csv,晴天,2026-05-25,08:30

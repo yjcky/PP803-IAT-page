@@ -1,0 +1,108 @@
+## Codebase Patterns
+
+- 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
+- CSV 数据：`data/plans.csv`，回退 `demo/data/plans.csv`；路网 `data/base_link_info.csv`
+- CONFIG 常量位于 `plans.html` 内联脚本顶部
+- 静态演示：初始数据 `data/*.csv`；方案增删改用 `localStorage`（`pp803-plans-v1`）；导出 CSV 手动覆盖 `data/plans.csv`
+- 新建模式：`body.view-create` + `js/map-overview.js`（V3 parseWKT 原样移植）；`MapOverview.init/destroy`
+- 点「+」→ `enterCreateMode()` → 加载路网 → 弹窗；取消/创建 → `exitCreateMode()`
+- 路段措施：Leaflet `link-measure-popup` 锚点弹窗；`link_measures` 表 `prohibited_lanes` 等；按 simu_no+link_id 多条
+- 路网页右栏：`#linkInfoPanel` + `updateLinkInfoPanel(linkId)`；方案/道路只读；与弹窗并存；`scheduleMapInvalidate` on resize
+
+---
+
+## 2026-05-19 — US-001 — 页面骨架与 CSV 加载
+
+- 新增 `plans.html`、`data/plans.csv`
+- 实现 CONFIG、fetch 回退、parsePlansCsv、file:// 检测
+- 质量检查：http.server 200，plans.html / data/plans.csv 可访问
+
+## 2026-05-19 — US-002 — 方案表格与状态 Tag
+
+- 表格 9 列 + 单选 + 操作列；plan_type/status 中文映射与 Tag 样式
+- Learnings: escapeHtml 用于所有 CSV 文本输出
+
+## 2026-05-19 — US-003 — Tab 最新方案与方案列表
+
+- LATEST_LIMIT=10；切换 Tab 清空选中
+
+## 2026-05-19 — US-004 — 行选与底栏打开删除
+
+- 单选 radio；打开跳转 index.html?simu_no=；未测试 Toast；删除 confirm
+
+## 2026-05-19 — US-005 — 行内查看与删除图标
+
+- 放大镜/垃圾桶 stopPropagation；点击自动选中行
+
+## 2026-05-19 — US-006 — 新建事件方案表单
+
+- Modal：事件名称、日期、时间、天气（默认晴天）
+
+## 2026-05-19 — US-007 — 面包屑与站内增删
+
+- 面包屑仅「事件预测」；删除/新增即时生效并 localStorage 持久化；表格增加天气列
+
+## 2026-05-20 — US-001 — 新建模式布局与切换
+
+- view-list / view-create；list-panel 与 map-section 切换；底栏隐藏
+
+## 2026-05-20 — US-002 — 加载路网并绘制总览图
+
+- 新增 js/map-overview.js；Leaflet 1.7.1；data/base_link_info.csv 约 3759 段分批绘制
+
+## 2026-05-20 — US-003 — 新建弹窗与创建流程联动
+
+- btnNewPlan → enterCreateMode；创建/取消 → exitCreateMode
+
+## 2026-05-20 — US-004 — 返回列表按钮
+
+- btnBackToList → cancelCreateFlow
+
+## 2026-05-20 — US-005 — 地图点选影响路段
+
+- 点击路段蓝色高亮；plan.link_id；导出 CSV 含 link_id
+
+## 2026-05-22 — US-001 — 路段锚点弹窗
+
+- Leaflet Popup 替代右侧 #linkDetailPanel；关闭未保存即丢弃
+
+## 2026-05-22 — US-002 — 禁行与拥堵费表单
+
+- 弹窗内是否禁行/车道数/拥堵费/费用；plans 扩列
+
+## 2026-05-22 — US-003 — 保存与删除
+
+- 保存/删除写 localStorage；新路段覆盖旧配置
+
+## 2026-05-22 — US-004 — 地图禁行视觉反馈
+
+- 禁行路段红色加粗 + ⛔ marker
+
+## 2026-05-22 — US-005 — 导出 CSV 与数据文档
+
+- 导出 0/1 列；DATA_CSV.md 字段对照表
+
+## 2026-05-22 — US-001 — 路网页右侧分栏布局
+
+- `#mapLayout` flex；`#linkInfoPanel` 360px；`scheduleMapInvalidate` + resize 监听
+- Learnings: 列表页靠 `.map-section { display:none }` 隐藏右栏
+
+## 2026-05-22 — US-002 — 方案基本信息只读展示
+
+- `getPlanContextForPanel` / `renderPlanInfoSection`；表单 input 联动刷新
+
+## 2026-05-22 — US-003 — 道路基本信息展示
+
+- `renderRoadInfoSection`；LEVEL_NAME、formatClosedLanes；点击路段更新右栏
+
+## 2026-05-22 — US-004 — 与地图弹窗并存及保存同步
+
+- 保存/删除后 `updateLinkInfoPanel`；弹窗逻辑未改
+
+## 2026-05-22 — US-005 — 路段选中视觉反馈
+
+- 复用 `selectLink` 蓝色加粗，无新增代码
+
+## 2026-05-22 — US-006 — 工具栏文案收敛
+
+- `updateSelectedLinkHint`：view-create 且有选中路段时仅显示 `已选路段：{id}`

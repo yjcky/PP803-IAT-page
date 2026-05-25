@@ -6,6 +6,8 @@
   const BASELINE_CSV = "data/link_results_0.csv";
   const PLANS_CSV = "data/plans.csv";
   const MEASURES_CSV = "data/link_measures.csv";
+  const STORAGE_KEY = "pp803-plans-v1";
+  const FALLBACK_RESULT_CSV = "link_results_1.csv";
   const BATCH_SIZE = 200;
 
   const METRIC_LABELS = {
@@ -74,6 +76,7 @@
   let boundsLatLng = null;
   let lastPopupLinkId = null;
   let lastPopupSide = null;
+  let mapSyncLock = false;
 
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -132,6 +135,24 @@
     if (val == null || val === "") return null;
     const n = parseFloat(String(val).trim());
     return isNaN(n) ? null : n;
+  }
+
+  function parseMeasureBool(val) {
+    return val === true || val === 1 || val === "1" || val === "true";
+  }
+
+  function normalizeMeasureRow(row) {
+    const isProhibited = parseMeasureBool(row.is_prohibited);
+    const hasFee = parseMeasureBool(row.has_congestion_fee);
+    return {
+      simu_no: parseInt(row.simu_no, 10),
+      link_id: parseInt(row.link_id, 10),
+      is_prohibited: isProhibited,
+      prohibited_lanes: isProhibited ? (row.prohibited_lanes || "") : "",
+      has_congestion_fee: hasFee,
+      fee_amount: hasFee && row.fee_amount !== "" && row.fee_amount != null ? row.fee_amount : "",
+      RESULT_FILE: (row.RESULT_FILE || row.result_file || "").trim()
+    };
   }
 
   function segmentLength(segId) {
@@ -265,9 +286,21 @@
   function updateAllLegends() {
     if (viewMode === "compare") {
       renderLegend("legendBaseline");
+      const planLegend = document.getElementById("legendPlan");
+      if (planLegend) planLegend.innerHTML = "";
     } else {
-      renderLegend("legendSingle");
+      renderLegend("legendPlan");
     }
+  }
+
+  function updateCompareButton() {
+    const btn = document.getElementById("btnCompare");
+    if (!btn) return;
+    const on = viewMode === "compare";
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    const workspace = document.getElementById("mapWorkspace");
+    if (workspace) workspace.classList.toggle("is-compare", on);
   }
 
   function getLatLngForLink(linkId) {
@@ -366,42 +399,129 @@
     });
   }
 
+  function escapeHtml(str) {
+    const d = document.createElement("div");
+    d.textContent = str == null ? "" : String(str);
+    return d.innerHTML;
+  }
+
+  function formatLaneChangeBefore(link) {
+    const n = link && link.NUMLANES ? link.NUMLANES : null;
+    return n ? `${n} 车道（均可通行）` : "均可通行";
+  }
+
+  function formatLaneChangeAfter(measure, link) {
+    if (!measure.is_prohibited) return "无变化";
+    const closed = measure.prohibited_lanes
+      ? String(measure.prohibited_lanes).trim()
+      : "";
+    if (closed) return `封闭车道 ${closed}`;
+    const n = link && link.NUMLANES ? link.NUMLANES : null;
+    return n ? `${n} 车道禁行` : "禁行";
+  }
+
+  function formatFeeChangeBefore() {
+    return "无拥堵费";
+  }
+
+  function formatFeeChangeAfter(measure) {
+    if (!measure.has_congestion_fee) return "无变化";
+    const fee = measure.fee_amount;
+    if (fee !== "" && fee != null && !isNaN(Number(fee))) {
+      return `${Number(fee)} 元`;
+    }
+    return "收取拥堵费";
+  }
+
+  function buildMeasurePopupHtml(measure) {
+    const link = baseLinks.find((l) => l.link_id === measure.link_id);
+    const parts = [
+      `<div class="popup-title">${escapeHtml(formatRoadName(link))}</div>`
+    ];
+    if (measure.is_prohibited) {
+      parts.push(
+        '<div class="measure-section">',
+        '<div class="measure-section-title">车道变化</div>',
+        `<div class="measure-row"><span class="measure-label">实施前</span>${escapeHtml(formatLaneChangeBefore(link))}</div>`,
+        `<div class="measure-row"><span class="measure-label">实施后</span>${escapeHtml(formatLaneChangeAfter(measure, link))}</div>`,
+        "</div>"
+      );
+    }
+    if (measure.has_congestion_fee) {
+      parts.push(
+        '<div class="measure-section">',
+        '<div class="measure-section-title">费率变化</div>',
+        `<div class="measure-row"><span class="measure-label">实施前</span>${escapeHtml(formatFeeChangeBefore())}</div>`,
+        `<div class="measure-row"><span class="measure-label">实施后</span>${escapeHtml(formatFeeChangeAfter(measure))}</div>`,
+        "</div>"
+      );
+    }
+    if (!measure.is_prohibited && !measure.has_congestion_fee) {
+      parts.push('<div class="measure-empty">暂无措施详情</div>');
+    }
+    return parts.join("");
+  }
+
+  function openMeasurePopup(measure, latLng, map) {
+    if (!map || !latLng) return;
+    L.popup({
+      className: "measure-detail-popup",
+      maxWidth: 320,
+      zIndexOffset: 2600
+    })
+      .setLatLng(latLng)
+      .setContent(buildMeasurePopupHtml(measure))
+      .openOn(map);
+  }
+
   function clearMeasureMarkers(layer) {
     if (layer) layer.clearLayers();
   }
 
-  function renderMeasureMarkers(layer) {
-    if (!layer) return;
+  function renderMeasureMarkers(layer, map) {
+    if (!layer || !map) return;
     clearMeasureMarkers(layer);
-    const measures = linkMeasures.filter((m) => m.simu_no === simuNo);
-    measures.forEach((m) => {
-      const latLng = getLatLngForLink(m.link_id);
-      if (!latLng) {
-        console.warn(`措施点 link_id=${m.link_id} 无几何，已跳过`);
-        return;
-      }
-      let html = "";
-      if (m.is_prohibited) html += '<span title="禁行">⛔</span>';
-      else if (m.has_congestion_fee) html += '<span title="拥堵费">💰</span>';
-      else return;
-      if (m.is_prohibited && m.has_congestion_fee) {
-        html = '<span title="禁行">⛔</span>';
-      }
-      const icon = L.divIcon({
-        className: "measure-marker",
-        html,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12]
+    linkMeasures
+      .filter((m) => m.simu_no === simuNo)
+      .map(normalizeMeasureRow)
+      .filter((m) => m.is_prohibited || m.has_congestion_fee)
+      .forEach((m) => {
+        const latLng = getLatLngForLink(m.link_id);
+        if (!latLng) {
+          console.warn(`措施点 link_id=${m.link_id} 无几何，已跳过`);
+          return;
+        }
+        let html = "";
+        if (m.is_prohibited) html += '<span class="measure-icon" title="禁行">⛔</span>';
+        if (m.has_congestion_fee) html += '<span class="measure-icon" title="拥堵费">💰</span>';
+        const icon = L.divIcon({
+          className: "measure-marker",
+          html,
+          iconSize: [28, 24],
+          iconAnchor: [14, 12]
+        });
+        const marker = L.marker(latLng, { icon, interactive: true });
+        marker.on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          openMeasurePopup(m, latLng, map);
+        });
+        marker.addTo(layer);
       });
-      L.marker(latLng, { icon, interactive: false }).addTo(layer);
-    });
   }
 
   function createMap(containerEl) {
     const map = L.map(containerEl, {
       crs: L.CRS.Simple,
       minZoom: -5,
-      maxZoom: 10
+      maxZoom: 10,
+      zoomControl: false,
+      zoomAnimation: true,
+      zoomAnimationThreshold: 8,
+      fadeAnimation: false,
+      markerZoomAnimation: false,
+      zoomDelta: 0.5,
+      zoomSnap: 0.5,
+      wheelDebounceTime: 30
     });
     const linkLayer = L.layerGroup().addTo(map);
     const markerLayer = L.layerGroup().addTo(map);
@@ -416,14 +536,57 @@
     markerPlan = markerLayer;
     polylinePlan = {};
     await drawLinksOnLayer(linkLayer, polylinePlan, "plan", map, "plan");
-    renderMeasureMarkers(markerPlan);
+    renderMeasureMarkers(markerPlan, mapPlan);
     if (boundsLatLng) map.fitBounds(boundsLatLng);
     setTimeout(() => map.invalidateSize(), 100);
   }
 
+  function syncMapView(source, target, animate) {
+    if (mapSyncLock || viewMode !== "compare" || !source || !target || source === target) {
+      return;
+    }
+    const center = source.getCenter();
+    const zoom = source.getZoom();
+    if (target.getZoom() === zoom && target.getCenter().distanceTo(center) < 0.5) return;
+    mapSyncLock = true;
+    target.setView(center, zoom, { animate: !!animate });
+    mapSyncLock = false;
+  }
+
+  /** 缩放过程中逐帧同步（与 Leaflet zoomanim 插帧一致） */
+  function syncZoomAnim(source, target, e) {
+    if (mapSyncLock || viewMode !== "compare" || !source || !target || !e) return;
+    mapSyncLock = true;
+    if (typeof target._animateToZoom === "function") {
+      target._animateToZoom(e.zoom, e.center, e);
+    } else {
+      target.setView(e.center, e.zoom, { animate: true });
+    }
+    mapSyncLock = false;
+  }
+
+  function bindCompareMapSync() {
+    if (!mapBaseline || !mapPlan) return;
+
+    function bindPair(source, target) {
+      source.on("zoomanim", (e) => syncZoomAnim(source, target, e));
+      source.on("move", () => {
+        if (mapSyncLock || source._animatingZoom) return;
+        syncMapView(source, target, false);
+      });
+      source.on("zoomend", () => {
+        if (mapSyncLock) return;
+        syncMapView(source, target, false);
+      });
+    }
+
+    bindPair(mapBaseline, mapPlan);
+    bindPair(mapPlan, mapBaseline);
+  }
+
   async function initCompareMaps() {
     const elBase = document.getElementById("mapBaseline");
-    const elPlan = document.getElementById("mapPlanCompare");
+    const elPlan = document.getElementById("mapPlan");
     const base = createMap(elBase);
     const plan = createMap(elPlan);
     mapBaseline = base.map;
@@ -438,10 +601,13 @@
       drawLinksOnLayer(layerBaseline, polylineBaseline, "baseline", mapBaseline, "baseline"),
       drawLinksOnLayer(layerPlan, polylinePlan, "plan", mapPlan, "plan")
     ]);
-    renderMeasureMarkers(markerPlan);
+    renderMeasureMarkers(markerPlan, mapPlan);
+    bindCompareMapSync();
     if (boundsLatLng) {
+      mapSyncLock = true;
       mapBaseline.fitBounds(boundsLatLng);
-      mapPlan.fitBounds(boundsLatLng);
+      mapPlan.setView(mapBaseline.getCenter(), mapBaseline.getZoom(), { animate: false });
+      mapSyncLock = false;
     }
     setTimeout(() => {
       mapBaseline.invalidateSize();
@@ -461,19 +627,18 @@
 
   async function setViewMode(mode) {
     viewMode = mode;
-    const single = document.getElementById("viewSingle");
-    const compare = document.getElementById("viewCompare");
+    updateCompareButton();
     destroyMaps();
     if (mode === "compare") {
-      single.hidden = true;
-      compare.hidden = false;
       await initCompareMaps();
     } else {
-      single.hidden = false;
-      compare.hidden = true;
       await initSingleMap();
     }
     refreshMapStyles();
+    requestAnimationFrame(() => {
+      if (mapPlan) mapPlan.invalidateSize();
+      if (mapBaseline) mapBaseline.invalidateSize();
+    });
   }
 
   function bindToolbar() {
@@ -485,12 +650,16 @@
         refreshMapStyles();
       });
     });
-    document.getElementById("chkCompare").addEventListener("change", (e) => {
-      setViewMode(e.target.checked ? "compare" : "single").catch((err) => {
-        console.error(err);
-        alert(err.message);
+    const btnCompare = document.getElementById("btnCompare");
+    if (btnCompare) {
+      btnCompare.addEventListener("click", () => {
+        const next = viewMode === "compare" ? "single" : "compare";
+        setViewMode(next).catch((err) => {
+          console.error(err);
+          alert(err.message);
+        });
       });
-    });
+    }
   }
 
   function getSimuNoFromUrl() {
@@ -504,15 +673,70 @@
     return isNaN(n) ? 1 : n;
   }
 
+  function loadStorageBundle() {
+    try {
+      const raw = global.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (data && data.version === 2 && Array.isArray(data.plans)) return data;
+    } catch (e) {
+      console.warn("读取 localStorage 失败", e);
+    }
+    return null;
+  }
+
   async function loadPlan(simu) {
+    const stored = loadStorageBundle();
+    if (stored) {
+      const p = stored.plans.find((row) => Number(row.simu_no) === simu);
+      if (p) {
+        return {
+          simu_no: simu,
+          name: p.name || `方案 ${simu}`,
+          result_file: p.result_file || FALLBACK_RESULT_CSV
+        };
+      }
+    }
     const rows = await loadCSV(PLANS_CSV);
     const plan = rows.find((r) => parseInt(r.simu_no, 10) === simu);
     if (!plan) return null;
     return {
       simu_no: simu,
       name: plan.name || `方案 ${simu}`,
-      result_file: plan.result_file || `link_results_${simu}.csv`
+      result_file: plan.result_file || FALLBACK_RESULT_CSV
     };
+  }
+
+  async function loadPlanResultRows(resultFile) {
+    const path = `data/${resultFile}`;
+    try {
+      return await loadCSV(path);
+    } catch (e) {
+      if (resultFile === FALLBACK_RESULT_CSV) throw e;
+      console.warn(`${path} 不可用，回退 ${FALLBACK_RESULT_CSV}`, e);
+      return loadCSV(`data/${FALLBACK_RESULT_CSV}`);
+    }
+  }
+
+  async function loadLinkMeasures(simu) {
+    const fromRows = (rows) =>
+      rows
+        .filter((r) => r.simu_no && r.link_id)
+        .map(normalizeMeasureRow)
+        .filter((m) => m.is_prohibited || m.has_congestion_fee);
+
+    const csv = await loadCSV(MEASURES_CSV).catch(() => []);
+    const csvMeasures = fromRows(csv).filter((m) => m.simu_no === simu);
+    if (csvMeasures.length > 0) return csvMeasures;
+
+    const stored = loadStorageBundle();
+    if (stored && Array.isArray(stored.linkMeasures)) {
+      const storedMeasures = fromRows(
+        stored.linkMeasures.filter((m) => Number(m.simu_no) === simu)
+      );
+      if (storedMeasures.length > 0) return storedMeasures;
+    }
+    return [];
   }
 
   async function bootstrap() {
@@ -521,6 +745,13 @@
     }
     simuNo = getSimuNoFromUrl();
     planMeta = await loadPlan(simuNo);
+    const measureRowsPre = await loadLinkMeasures(simuNo);
+    if (planMeta && measureRowsPre.length > 0) {
+      const fromMeasure = measureRowsPre.find((m) => m.RESULT_FILE);
+      if (fromMeasure && fromMeasure.RESULT_FILE) {
+        planMeta = { ...planMeta, result_file: fromMeasure.RESULT_FILE };
+      }
+    }
     if (!planMeta) {
       document.getElementById("loadingBox").hidden = true;
       const box = document.getElementById("alertBox");
@@ -533,18 +764,19 @@
     document.getElementById("pageSubtitle").textContent =
       `${planMeta.name}（simu_no=${simuNo}）`;
 
-    const [linkRows, baseRows, planRows, measureRows] = await Promise.all([
+    const [linkRows, baseRows, planRows] = await Promise.all([
       loadCSV(BASE_LINK_CSV),
       loadCSV(BASELINE_CSV),
-      loadCSV(`data/${planMeta.result_file}`),
-      loadCSV(MEASURES_CSV).catch(() => [])
+      loadPlanResultRows(planMeta.result_file)
     ]);
+    const measureRows = measureRowsPre;
 
     baseLinks = linkRows
       .map((row) => ({
         link_id: parseInt(row.link_id, 10),
         from_node: parseInt(row.from_node, 10),
         to_node: parseInt(row.to_node, 10),
+        NUMLANES: row.NUMLANES ? parseInt(row.NUMLANES, 10) : 0,
         coords: parseWKT(row.wkt_geom || "")
       }))
       .filter((l) => l.coords.length >= 2 && !isNaN(l.link_id));
@@ -552,16 +784,7 @@
     baselineByLink = aggregateResults(baseRows);
     planByLink = aggregateResults(planRows);
 
-    linkMeasures = measureRows
-      .filter((r) => r.simu_no && r.link_id)
-      .map((r) => ({
-        simu_no: parseInt(r.simu_no, 10),
-        link_id: parseInt(r.link_id, 10),
-        is_prohibited: r.is_prohibited === "1" || r.is_prohibited === 1,
-        prohibited_lanes: r.prohibited_lanes || "",
-        has_congestion_fee: r.has_congestion_fee === "1" || r.has_congestion_fee === 1,
-        fee_amount: r.fee_amount || ""
-      }));
+    linkMeasures = measureRows;
 
     const allCoords = baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
     boundsLatLng = L.latLngBounds(allCoords);
@@ -571,6 +794,7 @@
     document.getElementById("mapStage").hidden = false;
 
     bindToolbar();
+    updateCompareButton();
     await setViewMode("single");
   }
 

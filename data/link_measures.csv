@@ -1,3 +1,6 @@
-simu_no,link_id,is_prohibited,prohibited_lanes,has_congestion_fee,fee_amount
-1,1,1,"1,2",0,
-1,2,0,,1,3.5
+simu_no,link_id,is_prohibited,prohibited_lanes,has_congestion_fee,fee_amount,RESULT_FILE
+1,1,1,"1,2",0,,link_results_1.csv
+1,2,0,,1,3.5,link_results_1.csv
+15,11086,1,"1,2",0,,link_results_15.csv
+15,392,1,"1,2",0,,link_results_15.csv
+15,1047,0,,1,5.0,link_results_15.csv

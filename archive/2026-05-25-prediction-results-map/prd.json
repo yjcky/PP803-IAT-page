@@ -1,0 +1,133 @@
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/prediction-results-map",
+  "description": "预测结果地图页 index.html：单/对比视图、四参数着色、图例、措施点与路段前后指标",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "link_measures 演示数据",
+      "description": "作为开发者，我希望仓库内 link_measures.csv 与 simu_no=1 及真实 link_id 对齐，以便克隆仓库即可演示措施点。",
+      "acceptanceCriteria": [
+        "data/link_measures.csv 至少 2 行 simu_no=1，link_id 存在于 base_link_info.csv 与 link_results_1.csv 的 LINK_ID",
+        "至少一行 is_prohibited=1 含 prohibited_lanes；至少一行 has_congestion_fee=1 含 fee_amount",
+        "plans.csv 中 simu_no=1 的 result_file 为 link_results_1.csv",
+        "data/README.md 或项目 README 注明结果页演示使用 simu_no=1",
+        "本地 python -m http.server 启动后无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "simu_no=1 link_id 1,2"
+    },
+    {
+      "id": "US-002",
+      "title": "结果页路由与数据加载",
+      "description": "作为分析师，我希望从 URL 打开指定方案的预测结果页，以便无需手动选文件即可查看仿真输出。",
+      "acceptanceCriteria": [
+        "新增 index.html 与 js/map-results.js；解析 URLSearchParams simu_no，缺省默认 1",
+        "fetch data/plans.csv 得方案 name 与 result_file；fetch base_link_info.csv、link_results_0.csv、方案 result_file",
+        "按 docs/DATA_CSV.md §5.3 聚合到 link 级：VOLUME 求和，DENSITY/SPEED/DELAYREL 段长加权，DELAYREL 解析 %",
+        "页面标题或副标题展示方案名称；simu_no 不存在时显示未找到方案提示",
+        "引入 Leaflet 1.7.1 CDN，L.CRS.Simple，复用 map-overview.js 的 parseWKT/parseCSV",
+        "访问 index.html?simu_no=1 可绘制路网折线且无白屏",
+        "本地 python -m http.server 启动后 index.html?simu_no=1 无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": "index.html + map-results.js"
+    },
+    {
+      "id": "US-003",
+      "title": "参数切换与路网着色",
+      "description": "作为分析师，我希望在左上角切换流量、密度、速度、延误，以便从不同维度观察预测路况。",
+      "acceptanceCriteria": [
+        "左上工具栏含流量、密度、速度、延误四个按钮，currentMetric 状态可切换且当前项高亮",
+        "路段颜色按 docs/PRD.md §6.2：速度 ≥120 绿至 <20 红；密度/延误/流量对应区间表",
+        "流量指标使用紫色系且线宽随数值变化",
+        "无结果数据的 link 显示灰色细线",
+        "切换参数后 2s 内完成重绘或增量更新",
+        "本地 python -m http.server 启动后切换四参数无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": "四参数工具栏 §6.2 着色"
+    },
+    {
+      "id": "US-004",
+      "title": "动态图例（左下角）",
+      "description": "作为演示人员，我希望左下角图例随当前参数变化，以便观众理解颜色含义。",
+      "acceptanceCriteria": [
+        "主地图容器内 .map-legend 绝对定位于 bottom:12px left:12px，z-index ≥ 2000",
+        "currentMetric=speed 时图例展示速度区间与色块；density/delay/volume 展示 §6.2 对应区间",
+        "LEGEND_CONFIG 与着色函数共用阈值常量",
+        "切换参数后图例标题与色块条目同步更新",
+        "对比视图下图例锚定在左侧地图或单图容器左下角",
+        "本地 python -m http.server 启动后切换参数图例更新无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": "LEGEND_CONFIG 驱动 .map-legend"
+    },
+    {
+      "id": "US-005",
+      "title": "单视图与对比视图切换",
+      "description": "作为分析师，我希望默认只看预测结果，需要时再打开基准对比，以便汇报时先聚焦方案效果。",
+      "acceptanceCriteria": [
+        "首次进入为单视图：一个地图占满主区域，展示 link_results_N 着色",
+        "左上「对比视图」开关打开后左右 50% 分屏：左角标「基准模型」用 link_results_0，右角标「交通组织方案」用 link_results_N",
+        "关闭对比恢复单视图并保留 currentMetric",
+        "对比模式下左右地图均按当前参数绝对值着色（非差值模式）",
+        "viewMode 状态为 single 或 compare",
+        "本地 python -m http.server 启动后单/对比切换无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": "single/compare 双 Leaflet"
+    },
+    {
+      "id": "US-006",
+      "title": "措施点展示",
+      "description": "作为分析师，我希望在方案地图上看见禁行、拥堵费等措施位置，以便将空间措施与指标变化对应。",
+      "acceptanceCriteria": [
+        "fetch data/link_measures.csv 并过滤当前 simu_no",
+        "is_prohibited=1 路段中点显示禁行图标（如 ⛔）；has_congestion_fee=1 显示拥堵费图标（如 💰）",
+        "单视图措施点在主地图；对比视图措施点仅在右侧方案地图",
+        "link_id 无几何时跳过并在 console 警告，不阻断整图",
+        "Marker z-index 高于折线",
+        "本地 python -m http.server 启动后 simu_no=1 可见措施点且无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "⛔/💰 divIcon"
+    },
+    {
+      "id": "US-007",
+      "title": "点击路段前后指标浮层",
+      "description": "作为分析师，我希望点击路段后看到道路名称以及当前参数在措施前后的数值，以便量化方案影响。",
+      "acceptanceCriteria": [
+        "点击路段弹出浮层含道路名称（路段 {id}（节点 {from} → {to}））、参数中文名、实施前基准值、实施后方案值",
+        "切换 currentMetric 后同路段浮层数值更新",
+        "缺省数值显示 —；浮层 z-index ≥ 2500",
+        "对比视图：点击右侧显示完整前后对比；点击左侧仅显示基准值与路名",
+        "数值格式：速度/密度/流量 1–2 位小数，延误保留 %",
+        "本地 python -m http.server 启动后点击路段浮层无控制台报错"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": "Leaflet popup 前后值"
+    },
+    {
+      "id": "US-008",
+      "title": "plans.html 入口跳转",
+      "description": "作为用户，我希望在方案页一键进入预测结果，以便形成配置→预测→查看闭环。",
+      "acceptanceCriteria": [
+        "plans.html runPredictionTest() 跳转 index.html?simu_no={mapEditingSimuNo}，不再 Toast 开发中",
+        "列表选中 status=tested 方案点击打开仍跳转 index.html?simu_no={simu_no}",
+        "status=untested 点击打开仍提示未测试",
+        "本地 python -m http.server 启动后从 plans 预测测试跳转无控制台报错"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": "runPredictionTest 跳转"
+    }
+  ]
+}

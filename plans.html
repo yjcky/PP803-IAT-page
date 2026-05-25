@@ -289,6 +289,29 @@
     body.view-create .map-predict-bar { display: block; }
     .map-predict-bar .btn { padding: 10px 24px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
     .map-predict-bar .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .predict-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 3000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: rgba(255, 255, 255, 0.78);
+      color: #333;
+      font-size: 15px;
+    }
+    .predict-overlay[hidden] { display: none !important; }
+    .predict-spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid #e8e8e8;
+      border-top-color: #1890ff;
+      border-radius: 50%;
+      animation: predict-spin 0.8s linear infinite;
+    }
+    @keyframes predict-spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body class="view-list">
@@ -368,7 +391,12 @@
   </div>
 
   <div class="map-predict-bar" id="mapPredictBar">
-    <button type="button" class="btn btn-primary" id="btnPredictTest">预测测试</button>
+    <button type="button" class="btn btn-primary" id="btnPredictTest">预测</button>
+  </div>
+
+  <div class="predict-overlay" id="predictOverlay" hidden>
+    <div class="predict-spinner"></div>
+    <p>正在进行交通预测仿真，请稍候…</p>
   </div>
 
   <div class="modal-overlay" id="modalNew">
@@ -423,7 +451,9 @@
       LATEST_LIMIT: 10,
       breadcrumbTitle: "事件预测",
       defaultBasePlan: "Singapore-3M-Baseline",
-      defaultCreator: "超级管理员"
+      defaultCreator: "超级管理员",
+      showcaseSimuNo: 15,
+      predictDelayMs: 3000
     };
 
     const REQUIRED_PLAN_COLUMNS = [
@@ -441,7 +471,7 @@
       "has_congestion_fee", "fee_amount"
     ];
 
-    const MEASURES_EXPORT_COLUMNS = [...REQUIRED_MEASURE_COLUMNS];
+    const MEASURES_EXPORT_COLUMNS = [...REQUIRED_MEASURE_COLUMNS, "RESULT_FILE"];
 
     const LEVEL_NAME = {
       1: "一级道路",
@@ -512,6 +542,14 @@
       return [header, ...rows].join("\r\n");
     }
 
+    function resolveMeasureResultFile(simuNo, explicit) {
+      const v = explicit != null ? String(explicit).trim() : "";
+      if (v) return v;
+      const plan = allPlans.find((p) => Number(p.simu_no) === Number(simuNo));
+      if (plan && plan.result_file) return plan.result_file;
+      return `link_results_${simuNo}.csv`;
+    }
+
     function linkMeasuresToCsv(measures) {
       const header = MEASURES_EXPORT_COLUMNS.join(",");
       const rows = measures.map((m) => {
@@ -521,7 +559,8 @@
           is_prohibited: m.is_prohibited ? "1" : "0",
           prohibited_lanes: m.is_prohibited ? (m.prohibited_lanes || "") : "",
           has_congestion_fee: m.has_congestion_fee ? "1" : "0",
-          fee_amount: m.has_congestion_fee && m.fee_amount !== "" ? String(m.fee_amount) : ""
+          fee_amount: m.has_congestion_fee && m.fee_amount !== "" ? String(m.fee_amount) : "",
+          RESULT_FILE: resolveMeasureResultFile(m.simu_no, m.RESULT_FILE || m.result_file)
         };
         return MEASURES_EXPORT_COLUMNS.map((col) => csvEscapeCell(row[col])).join(",");
       });
@@ -660,13 +699,15 @@
 
     function normalizeLinkMeasureRow(row) {
       const m = normalizeLinkMeasure(row);
+      const simuNo = Number(row.simu_no);
       return {
-        simu_no: Number(row.simu_no),
+        simu_no: simuNo,
         link_id: m.link_id,
         is_prohibited: m.is_prohibited,
         prohibited_lanes: m.prohibited_lanes,
         has_congestion_fee: m.has_congestion_fee,
-        fee_amount: m.fee_amount
+        fee_amount: m.fee_amount,
+        RESULT_FILE: resolveMeasureResultFile(simuNo, row.RESULT_FILE || row.result_file)
       };
     }
 
@@ -700,10 +741,10 @@
       }
       return {
         link_id: Number(m.link_id),
-        is_prohibited: !!m.is_prohibited,
+        is_prohibited: parseBool01(m.is_prohibited),
         prohibited_lanes,
-        has_congestion_fee: !!m.has_congestion_fee,
-        fee_amount: m.has_congestion_fee && m.fee_amount !== "" && m.fee_amount != null
+        has_congestion_fee: parseBool01(m.has_congestion_fee),
+        fee_amount: parseBool01(m.has_congestion_fee) && m.fee_amount !== "" && m.fee_amount != null
           ? Number(m.fee_amount) : ""
       };
     }
@@ -829,24 +870,76 @@
     function updatePredictTestButton() {
       const btn = document.getElementById("btnPredictTest");
       if (!btn) return;
-      btn.disabled = mapEditingSimuNo == null;
-      btn.title = mapEditingSimuNo == null
-        ? "请先填写并创建方案后再进行预测测试"
-        : "运行预测测试并查看结果（开发中）";
+      const inCreate = document.body.classList.contains("view-create");
+      const overlay = document.getElementById("predictOverlay");
+      const running = overlay && !overlay.hidden;
+      btn.disabled = !inCreate || running;
+      btn.textContent = running ? "预测中…" : "预测";
+      btn.title = inCreate
+        ? "运行演示预测并查看 CBD 网格中心案例（simu_no=15）"
+        : "请在路网编辑模式中使用";
     }
 
-    /** 预测测试入口（下一步接入结果展示页） */
-    function runPredictionTest() {
-      if (mapEditingSimuNo == null) {
-        showToast("请先创建方案后再进行预测测试");
+    function setPredictRunning(running) {
+      const overlay = document.getElementById("predictOverlay");
+      if (overlay) overlay.hidden = !running;
+      updatePredictTestButton();
+    }
+
+    /** 预测测试：若表单已填则先落库方案，再跳转结果页 */
+    function ensurePlanBeforePredict() {
+      if (mapEditingSimuNo != null) return mapEditingSimuNo;
+      const name = document.getElementById("inputEventName").value.trim();
+      const eventDate = document.getElementById("inputEventDate").value;
+      const eventTime = document.getElementById("inputEventTime").value;
+      if (!name || !eventDate || !eventTime) return null;
+      const simuNo = nextSimuNo();
+      const plan = normalizePlan({
+        plan_id: nextPlanId(),
+        name,
+        plan_type: "event_impact",
+        base_plan_name: CONFIG.defaultBasePlan,
+        test_year: eventDate.slice(0, 4),
+        status: "untested",
+        creator: CONFIG.defaultCreator,
+        updated_at: formatUpdatedAt(eventDate, eventTime),
+        simu_no: simuNo,
+        result_file: "link_results_1.csv",
+        weather: document.getElementById("inputWeather").value,
+        event_date: eventDate,
+        event_time: eventTime
+      });
+      allPlans.push(plan);
+      pendingLinkMeasures.forEach((m) => {
+        const row = normalizeLinkMeasureRow({ simu_no: simuNo, ...m });
+        const idx = allLinkMeasures.findIndex(
+          (item) => item.simu_no === simuNo && item.link_id === row.link_id
+        );
+        if (idx >= 0) allLinkMeasures[idx] = row;
+        else allLinkMeasures.push(row);
+      });
+      pendingLinkMeasures = [];
+      mapEditingSimuNo = simuNo;
+      selectedPlanId = plan.plan_id;
+      saveDataToStorage();
+      refreshMeasureVisual();
+      updateLinkInfoPanel(
+        typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null
+      );
+      updatePredictTestButton();
+      return simuNo;
+    }
+
+    async function runPredictionTest() {
+      if (!document.body.classList.contains("view-create")) {
+        showToast("请先进入新建方案路网页面");
         return;
       }
-      const plan = allPlans.find((p) => p.simu_no === mapEditingSimuNo);
-      if (!plan) {
-        showToast("未找到当前方案，请重新创建");
-        return;
-      }
-      window.location.href = `index.html?simu_no=${plan.simu_no}`;
+      ensurePlanBeforePredict();
+      setPredictRunning(true);
+      showToast("正在进行交通预测仿真，请稍候…");
+      await new Promise((resolve) => setTimeout(resolve, CONFIG.predictDelayMs));
+      window.location.href = `index.html?simu_no=${CONFIG.showcaseSimuNo}`;
     }
 
     function updateLinkInfoPanel(linkId) {
@@ -928,7 +1021,7 @@
     function refreshMeasureVisual() {
       if (typeof MapOverview === "undefined") return;
       const list = getMeasuresList();
-      const prohibitedIds = list.filter((m) => m.is_prohibited).map((m) => m.link_id);
+      const prohibitedIds = list.filter((m) => parseBool01(m.is_prohibited)).map((m) => m.link_id);
       MapOverview.setProhibitedLinks(prohibitedIds);
     }
 
@@ -1348,7 +1441,8 @@
           is_prohibited: row.is_prohibited,
           prohibited_lanes: row.prohibited_lanes || row.prohibited_lane_count || row.closed_lanes,
           has_congestion_fee: row.has_congestion_fee,
-          fee_amount: row.fee_amount
+          fee_amount: row.fee_amount,
+          RESULT_FILE: row.RESULT_FILE || row.result_file
         }));
       }
       return rows;
@@ -1403,6 +1497,41 @@
         console.warn("link_measures.csv 未加载，仅使用 plans 内嵌遗留措施", e);
       }
       return { plans, linkMeasures };
+    }
+
+    /** 确保 CBD 网格中心演示案例（simu_no=15）出现在方案列表中 */
+    async function ensureShowcaseDemoPlan() {
+      const simu = CONFIG.showcaseSimuNo;
+      let changed = false;
+      try {
+        if (!allPlans.some((p) => Number(p.simu_no) === simu)) {
+          const plansText = await fetchCsvText(CONFIG.DATA_PATH, CONFIG.DEMO_PATH);
+          const demoPlan = parsePlansCsv(plansText).find((p) => Number(p.simu_no) === simu);
+          if (demoPlan) {
+            allPlans.push(normalizePlan(demoPlan));
+            changed = true;
+          }
+        }
+        const measuresText = await fetchCsvText(
+          CONFIG.MEASURES_DATA_PATH,
+          CONFIG.MEASURES_DEMO_PATH
+        );
+        parseLinkMeasuresCsv(measuresText)
+          .filter((row) => Number(row.simu_no) === simu)
+          .forEach((row) => {
+            const norm = normalizeLinkMeasureRow(row);
+            const idx = allLinkMeasures.findIndex(
+              (m) => m.simu_no === norm.simu_no && m.link_id === norm.link_id
+            );
+            if (idx >= 0) allLinkMeasures[idx] = norm;
+            else allLinkMeasures.push(norm);
+            changed = true;
+          });
+        if (changed) saveDataToStorage();
+      } catch (e) {
+        console.warn("合并展示案例失败", e);
+      }
+      return changed;
     }
 
     function getDisplayPlans() {
@@ -1541,6 +1670,7 @@
           allLinkMeasures = data.linkMeasures;
           saveDataToStorage();
         }
+        await ensureShowcaseDemoPlan();
         document.getElementById("loadStatus").style.display = "none";
         document.getElementById("alertBox").innerHTML = "";
         initTabs();

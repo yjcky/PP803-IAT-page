@@ -256,6 +256,14 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 | `prohibited_lanes` | 字符串 | 否 | 禁行车道，如 `1,2` 或 `1-3`；未禁行时为空 |
 | `has_congestion_fee` | 0/1 | 是 | 是否收取拥堵费 |
 | `fee_amount` | 数值 | 否 | 费用金额；未收费时为空 |
+| `RESULT_FILE` | 字符串 | 是 | 措施实施后仿真结果文件，如 `link_results_1.csv`；与 `plans.result_file`、`scenarios.RESULT_FILE` 语义一致 |
+
+**关联规则**
+
+| 规则 | 说明 |
+|------|------|
+| R-M1 | 同一 `simu_no` 下各行的 `RESULT_FILE` 应相同，且与对应 `plans.result_file` 一致 |
+| R-M2 | 基准路况仍由 `link_results_0.csv`（`SIMU_NO=0`）提供；`RESULT_FILE` 仅指向方案/措施实施后的结果 |
 
 **弹窗字段对照**
 
@@ -271,9 +279,9 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 ### 7.2 样例
 
 ```csv
-simu_no,link_id,is_prohibited,prohibited_lanes,has_congestion_fee,fee_amount
-1,12001,1,"1,2",0,
-1,12005,0,,1,3.5
+simu_no,link_id,is_prohibited,prohibited_lanes,has_congestion_fee,fee_amount,RESULT_FILE
+1,12001,1,"1,2",0,,link_results_1.csv
+1,12005,0,,1,3.5,link_results_1.csv
 ```
 
 ---

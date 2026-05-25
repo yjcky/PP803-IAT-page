@@ -11,6 +11,7 @@
 ## 关联关系
 
 - **`plans.simu_no`** ↔ **`link_measures.simu_no`**（一对多）
+- **`link_measures.RESULT_FILE`** → **`link_results_*.csv`**（措施实施后的仿真结果，与 `plans.result_file` 一致）
 - 页面内通过 `simu_no` 关联两张表，不将路段配置写入 `plans.csv`。
 
 ## 文件清单

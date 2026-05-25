@@ -1,133 +1,130 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/prediction-results-map",
-  "description": "预测结果地图页 index.html：单/对比视图、四参数着色、图例、措施点与路段前后指标",
+  "branchName": "ralph/link-results-timeseries",
+  "description": "24 小时 link_results 时序数据生成（0/1/15）与预测结果页时刻滑块、路段折线图",
   "userStories": [
     {
       "id": "US-001",
-      "title": "link_measures 演示数据",
-      "description": "作为开发者，我希望仓库内 link_measures.csv 与 simu_no=1 及真实 link_id 对齐，以便克隆仓库即可演示措施点。",
+      "title": "24 小时日变曲线模板",
+      "description": "作为数据脚本维护者，我希望有一套可复现的 24 点 flow/speed/delay 归一化曲线，以便全网路段共享同一日变形态且与参考图一致。",
       "acceptanceCriteria": [
-        "data/link_measures.csv 至少 2 行 simu_no=1，link_id 存在于 base_link_info.csv 与 link_results_1.csv 的 LINK_ID",
-        "至少一行 is_prohibited=1 含 prohibited_lanes；至少一行 has_congestion_fee=1 含 fee_amount",
-        "plans.csv 中 simu_no=1 的 result_file 为 link_results_1.csv",
-        "data/README.md 或项目 README 注明结果页演示使用 simu_no=1",
-        "本地 python -m http.server 启动后无控制台报错"
+        "scripts/gen_link_results_timeseries.py 提供 build_diurnal_profile(steps=24) 返回 flow/speed/delay 各 24 个浮点数",
+        "flow 在 h=8 与 h=18 为全日两个最大值（允许 ±1 小时平滑），h=0..5 与 h=22..23 为低谷",
+        "speed 与 flow 整体负相关；delay 与 flow 正相关，delay 为 0–1 相对延误比例（非秒）",
+        "曲线由脚本内参数化函数生成，不得从 viz_data.json 逐字复制",
+        "Tests pass: python -c \"from scripts.gen_link_results_timeseries import build_diurnal_profile; p=build_diurnal_profile(24); assert len(p['flow'])==24 and p['flow'][8]>=p['flow'][2]\" exits 0"
       ],
       "priority": 1,
-      "passes": true,
-      "notes": "simu_no=1 link_id 1,2"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-002",
-      "title": "结果页路由与数据加载",
-      "description": "作为分析师，我希望从 URL 打开指定方案的预测结果页，以便无需手动选文件即可查看仿真输出。",
+      "title": "生成 link_results_0.csv（24 步基准）",
+      "description": "作为演示数据工程师，我希望从 base_link_info.csv 生成 PP803 兼容的基准结果文件，以便地图可按小时展示全网交通状态。",
       "acceptanceCriteria": [
-        "新增 index.html 与 js/map-results.js；解析 URLSearchParams simu_no，缺省默认 1",
-        "fetch data/plans.csv 得方案 name 与 result_file；fetch base_link_info.csv、link_results_0.csv、方案 result_file",
-        "按 docs/DATA_CSV.md §5.3 聚合到 link 级：VOLUME 求和，DENSITY/SPEED/DELAYREL 段长加权，DELAYREL 解析 %",
-        "页面标题或副标题展示方案名称；simu_no 不存在时显示未找到方案提示",
-        "引入 Leaflet 1.7.1 CDN，L.CRS.Simple，复用 map-overview.js 的 parseWKT/parseCSV",
-        "访问 index.html?simu_no=1 可绘制路网折线且无白屏",
-        "本地 python -m http.server 启动后 index.html?simu_no=1 无控制台报错"
+        "运行 python scripts/gen_link_results_timeseries.py --baseline 生成 data/link_results_0.csv",
+        "distinct LINK_ID 数量为 3758，与 base_link_info.csv 的 link_id 集合一致",
+        "TIMEINT 恰好 24 个：0-3600 至 82800-86400（每小时 3600 秒）",
+        "每个 (LINK_ID, TIMEINT) 的 LINKEVALSEGMENT 行集与生成前单时段模板一致",
+        "总行数约 3862×24（±1%）；列名符合 docs/DATA_CSV.md §5",
+        "Tests pass: python scripts/gen_link_results_timeseries.py --baseline exits 0"
       ],
       "priority": 2,
-      "passes": true,
-      "notes": "index.html + map-results.js"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-003",
-      "title": "参数切换与路网着色",
-      "description": "作为分析师，我希望在左上角切换流量、密度、速度、延误，以便从不同维度观察预测路况。",
+      "title": "生成 link_results_1.csv（simu_no=1）",
+      "description": "作为演示数据工程师，我希望 link_results_1.csv 在 24 个时刻均体现 link_measures simu_no=1 的措施影响，以便方案 1 任意时刻对比基准均有可见差异。",
       "acceptanceCriteria": [
-        "左上工具栏含流量、密度、速度、延误四个按钮，currentMetric 状态可切换且当前项高亮",
-        "路段颜色按 docs/PRD.md §6.2：速度 ≥120 绿至 <20 红；密度/延误/流量对应区间表",
-        "流量指标使用紫色系且线宽随数值变化",
-        "无结果数据的 link 显示灰色细线",
-        "切换参数后 2s 内完成重绘或增量更新",
-        "本地 python -m http.server 启动后切换四参数无控制台报错"
+        "措施固定 link_id=1 事故禁行、link_id=2 拥堵费（与 data/link_measures.csv 一致），不重新随机选点",
+        "复用 gen_demo_plan 的 BFS/decay/build_impacts；影响系数全天 24 步恒定（不随时段变化）",
+        "link_results_1.csv 行数与 link_results_0.csv 相同，含 24 个 TIMEINT",
+        "事故点及邻域相对同时刻基准：延误/密度升高、速度降低；收费点符合 toll 分支逻辑",
+        "Tests pass: python scripts/gen_link_results_timeseries.py --plan 1 exits 0"
       ],
       "priority": 3,
-      "passes": true,
-      "notes": "四参数工具栏 §6.2 着色"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-004",
-      "title": "动态图例（左下角）",
-      "description": "作为演示人员，我希望左下角图例随当前参数变化，以便观众理解颜色含义。",
+      "title": "生成 link_results_15.csv（CBD 演示）",
+      "description": "作为演示数据工程师，我希望 simu_no=15 的结果与新版 24 步基准对齐，并保持中央网格双事故与拥堵费联动的空间模式。",
       "acceptanceCriteria": [
-        "主地图容器内 .map-legend 绝对定位于 bottom:12px left:12px，z-index ≥ 2000",
-        "currentMetric=speed 时图例展示速度区间与色块；density/delay/volume 展示 §6.2 对应区间",
-        "LEGEND_CONFIG 与着色函数共用阈值常量",
-        "切换参数后图例标题与色块条目同步更新",
-        "对比视图下图例锚定在左侧地图或单图容器左下角",
-        "本地 python -m http.server 启动后切换参数图例更新无控制台报错"
+        "gen_demo_plan.generate_result 遍历 24 步基准逐行施加影响，禁止仅复制旧单时段文件",
+        "link_results_15.csv 含 24 个 TIMEINT，行数与基准一致",
+        "link_measures simu_no=15（11086、392 禁行，1047 拥堵费）在 24 小时各时刻均有可见差异",
+        "默认 --no-merge 不修改 link_measures.csv；选点仍为中心网格逻辑",
+        "Tests pass: python scripts/gen_demo_plan.py exits 0"
       ],
       "priority": 4,
-      "passes": true,
-      "notes": "LEGEND_CONFIG 驱动 .map-legend"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-005",
-      "title": "单视图与对比视图切换",
-      "description": "作为分析师，我希望默认只看预测结果，需要时再打开基准对比，以便汇报时先聚焦方案效果。",
+      "title": "前端按 TIMEINT 聚合着色",
+      "description": "作为交通分析师，我希望地图仅展示当前选中小时的聚合指标，而不是全天混合值。",
       "acceptanceCriteria": [
-        "首次进入为单视图：一个地图占满主区域，展示 link_results_N 着色",
-        "左上「对比视图」开关打开后左右 50% 分屏：左角标「基准模型」用 link_results_0，右角标「交通组织方案」用 link_results_N",
-        "关闭对比恢复单视图并保留 currentMetric",
-        "对比模式下左右地图均按当前参数绝对值着色（非差值模式）",
-        "viewMode 状态为 single 或 compare",
-        "本地 python -m http.server 启动后单/对比切换无控制台报错"
+        "js/map-results.js 保留原始行数据；aggregateResults(rows, timeint) 仅聚合匹配时段",
+        "hour 0 对应 TIMEINT 0-3600；启动时解析并排序 24 个 distinct TIMEINT",
+        "切换时刻调用 rebuildLinkMetrics + refreshMapStyles，3 秒内完成，不全量重建 Leaflet",
+        "对比视图下基准与方案使用同一 currentHour",
+        "无数据路段显示灰色，不抛异常",
+        "本地 python -m http.server 启动后 index.html?simu_no=15 无控制台报错"
       ],
       "priority": 5,
-      "passes": true,
-      "notes": "single/compare 双 Leaflet"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-006",
-      "title": "措施点展示",
-      "description": "作为分析师，我希望在方案地图上看见禁行、拥堵费等措施位置，以便将空间措施与指标变化对应。",
+      "title": "时间滑块与 URL hour",
+      "description": "作为用户，我希望用时间轴选择当前小时，进入页面时默认早高峰 08:00。",
       "acceptanceCriteria": [
-        "fetch data/link_measures.csv 并过滤当前 simu_no",
-        "is_prohibited=1 路段中点显示禁行图标（如 ⛔）；has_congestion_fee=1 显示拥堵费图标（如 💰）",
-        "单视图措施点在主地图；对比视图措施点仅在右侧方案地图",
-        "link_id 无几何时跳过并在 console 警告，不阻断整图",
-        "Marker z-index 高于折线",
-        "本地 python -m http.server 启动后 simu_no=1 可见措施点且无控制台报错"
+        "index.html 含时间滑块 0–23，标签 HH:00，默认 hour=8",
+        "拖动滑块同步更新地图着色与 currentHour 状态",
+        "URL ?hour=17 时初始为 17；非法值回退 8",
+        "timeintFromHour(h) 生成 h*3600-(h+1)*3600 格式 TIMEINT",
+        "滑块具备 aria-valuemin/max/now",
+        "本地 python -m http.server 启动后拖动滑块无控制台报错"
       ],
       "priority": 6,
-      "passes": true,
-      "notes": "⛔/💰 divIcon"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-007",
-      "title": "点击路段前后指标浮层",
-      "description": "作为分析师，我希望点击路段后看到道路名称以及当前参数在措施前后的数值，以便量化方案影响。",
+      "title": "主图下方路段时序折线图",
+      "description": "作为交通分析师，我希望点击路段后在主图下方看到该路段 24 小时流量/速度/延误曲线，以便理解日内变化与方案影响。",
       "acceptanceCriteria": [
-        "点击路段弹出浮层含道路名称（路段 {id}（节点 {from} → {to}））、参数中文名、实施前基准值、实施后方案值",
-        "切换 currentMetric 后同路段浮层数值更新",
-        "缺省数值显示 —；浮层 z-index ≥ 2500",
-        "对比视图：点击右侧显示完整前后对比；点击左侧仅显示基准值与路名",
-        "数值格式：速度/密度/流量 1–2 位小数，延误保留 %",
-        "本地 python -m http.server 启动后点击路段浮层无控制台报错"
+        "index.html 在 mapStage 下增加 #timeSeriesPanel；未选路段时显示占位文案",
+        "点击路段或措施 Marker 触发 selectLinkForChart(linkId)，标题含 formatRoadName",
+        "Chart.js 4 CDN：流量左轴、速度右轴、延误右轴虚线；buildHourlySeries 返回 24 点 link 级序列",
+        "对比视图显示基准与方案双系列图例；滑块时刻有竖线或高亮标记",
+        "切换路段 300ms 内重绘；缓存 per-link 序列",
+        "本地 python -m http.server 启动后点击路段与滑块联动无控制台报错"
       ],
       "priority": 7,
-      "passes": true,
-      "notes": "Leaflet popup 前后值"
+      "passes": false,
+      "notes": ""
     },
     {
       "id": "US-008",
-      "title": "plans.html 入口跳转",
-      "description": "作为用户，我希望在方案页一键进入预测结果，以便形成配置→预测→查看闭环。",
+      "title": "文档与生成说明",
+      "description": "作为协作者，我希望文档说明如何再生成三份 CSV，以便替换演示数据时不踩坑。",
       "acceptanceCriteria": [
-        "plans.html runPredictionTest() 跳转 index.html?simu_no={mapEditingSimuNo}，不再 Toast 开发中",
-        "列表选中 status=tested 方案点击打开仍跳转 index.html?simu_no={simu_no}",
-        "status=untested 点击打开仍提示未测试",
-        "本地 python -m http.server 启动后从 plans 预测测试跳转无控制台报错"
+        "docs/DATA_CSV.md §5 增加 24 时段 TIMEINT 编码与约 9.2 万行规模说明",
+        "data/README.md 增加 python 生成命令、随机种子 20260525、备份提示",
+        "AGENTS.md 数据节注明 link_results 含 24 步时段",
+        "Tests pass: 三份生成命令在 README 中可逐条复制执行"
       ],
       "priority": 8,
-      "passes": true,
-      "notes": "runPredictionTest 跳转"
+      "passes": false,
+      "notes": ""
     }
   ]
 }

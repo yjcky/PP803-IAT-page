@@ -6,23 +6,49 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .page-header {
   padding: 12px 16px;
   background: #fff;
   border-bottom: 1px solid #e8e8e8;
+  flex-shrink: 0;
 }
 .back-link { font-size: 13px; color: #1890ff; text-decoration: none; }
 .page-header h1 { font-size: 18px; margin-top: 6px; }
 .subtitle { font-size: 13px; color: #666; margin-top: 4px; }
+.compare-btn {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  color: #333;
+  cursor: pointer;
+  line-height: 1.2;
+  padding: 4px;
+}
+.compare-btn:hover {
+  border-color: #1890ff;
+  color: #1890ff;
+}
+.compare-btn.active {
+  background: #1890ff;
+  color: #fff;
+  border-color: #1890ff;
+}
 .alert {
   margin: 12px 16px;
   padding: 12px 16px;
   border-radius: 4px;
   font-size: 14px;
+  flex-shrink: 0;
 }
 .alert-error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
-.loading { padding: 24px; text-align: center; color: #666; }
+.loading { padding: 24px; text-align: center; color: #666; flex-shrink: 0; }
 .toolbar {
   display: flex;
   align-items: center;
@@ -30,7 +56,10 @@ body {
   padding: 10px 16px;
   background: #fff;
   border-bottom: 1px solid #e8e8e8;
-  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.toolbar .compare-btn {
+  margin-left: auto;
 }
 .metric-group { display: flex; gap: 8px; }
 .metric-btn {
@@ -41,26 +70,57 @@ body {
 .metric-btn.active {
   background: #1890ff; color: #fff; border-color: #1890ff;
 }
-.compare-toggle {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 14px; cursor: pointer; user-select: none;
-}
-.map-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.view-single, .view-compare {
-  flex: 1; min-height: calc(100vh - 140px);
+.map-stage {
+  flex: 1;
+  min-height: 0;
   display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
-.view-single .map-panel { flex: 1; }
-.view-compare { gap: 0; }
-.view-compare .map-panel { flex: 1; min-width: 0; border-right: 1px solid #e8e8e8; }
-.view-compare .map-panel:last-child { border-right: none; }
-.map-panel { position: relative; background: #e8ecf0; }
+.map-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+.map-panel {
+  position: relative;
+  background: #e8ecf0;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.map-workspace:not(.is-compare) .map-panel-baseline {
+  display: none !important;
+}
+.map-workspace:not(.is-compare) .map-panel-plan {
+  flex: 1;
+  width: 100%;
+}
+.map-workspace.is-compare .map-panel-baseline {
+  display: flex !important;
+  flex: 1;
+  border-right: 1px solid #d0d0d0;
+}
+.map-workspace.is-compare .map-panel-plan {
+  flex: 1;
+}
 .map-badge {
   position: absolute; top: 8px; left: 8px; z-index: 2100;
   background: #1890ff; color: #fff; font-size: 12px;
   padding: 4px 12px; border-radius: 4px; pointer-events: none;
 }
-.map-container { width: 100%; height: 100%; min-height: 480px; }
+.map-container {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+}
 .map-legend {
   position: absolute; bottom: 12px; left: 12px; z-index: 2100;
   background: rgba(255,255,255,0.95); border-radius: 6px;
@@ -74,8 +134,22 @@ body {
 }
 .measure-marker {
   background: transparent; border: none; font-size: 18px;
-  text-align: center; line-height: 24px;
+  text-align: center; line-height: 24px; cursor: pointer;
 }
+.measure-marker .measure-icon { pointer-events: none; }
+.measure-detail-popup .leaflet-popup-content {
+  margin: 10px 12px; font-size: 13px; line-height: 1.6;
+}
+.measure-detail-popup .measure-section { margin-top: 10px; }
+.measure-detail-popup .measure-section:first-of-type { margin-top: 6px; }
+.measure-detail-popup .measure-section-title {
+  font-weight: 600; margin-bottom: 6px; color: #333;
+}
+.measure-detail-popup .measure-row { margin-bottom: 4px; }
+.measure-detail-popup .measure-label {
+  display: inline-block; min-width: 52px; color: #666;
+}
+.measure-detail-popup .measure-empty { color: #999; }
 .link-result-popup .leaflet-popup-content {
   margin: 10px 12px; font-size: 13px; line-height: 1.5;
 }
