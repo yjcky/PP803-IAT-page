@@ -279,6 +279,16 @@
     .link-prohibit-marker {
       background: transparent; border: none; font-size: 18px; line-height: 24px; text-align: center;
     }
+    .map-predict-bar {
+      display: none;
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 100;
+    }
+    body.view-create .map-predict-bar { display: block; }
+    .map-predict-bar .btn { padding: 10px 24px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+    .map-predict-bar .btn:disabled { opacity: 0.55; cursor: not-allowed; }
   </style>
 </head>
 <body class="view-list">
@@ -355,6 +365,10 @@
     <button type="button" class="btn btn-primary" id="btnOpen">打开</button>
     <button type="button" class="btn btn-danger" id="btnDelete">删除</button>
     <button type="button" class="btn btn-default" id="btnExport" title="下载 plans.csv 与 link_measures.csv，分别覆盖 data/ 下同名文件">导出 CSV</button>
+  </div>
+
+  <div class="map-predict-bar" id="mapPredictBar">
+    <button type="button" class="btn btn-primary" id="btnPredictTest">预测测试</button>
   </div>
 
   <div class="modal-overlay" id="modalNew">
@@ -812,10 +826,34 @@
       ].map(([k, v]) => renderInfoRow(k, v)).join("");
     }
 
+    function updatePredictTestButton() {
+      const btn = document.getElementById("btnPredictTest");
+      if (!btn) return;
+      btn.disabled = mapEditingSimuNo == null;
+      btn.title = mapEditingSimuNo == null
+        ? "请先填写并创建方案后再进行预测测试"
+        : "运行预测测试并查看结果（开发中）";
+    }
+
+    /** 预测测试入口（下一步接入结果展示页） */
+    function runPredictionTest() {
+      if (mapEditingSimuNo == null) {
+        showToast("请先创建方案后再进行预测测试");
+        return;
+      }
+      const plan = allPlans.find((p) => p.simu_no === mapEditingSimuNo);
+      if (!plan) {
+        showToast("未找到当前方案，请重新创建");
+        return;
+      }
+      window.location.href = `index.html?simu_no=${plan.simu_no}`;
+    }
+
     function updateLinkInfoPanel(linkId) {
       if (!document.body.classList.contains("view-create")) return;
       renderPlanInfoSection();
       renderRoadInfoSection(linkId);
+      updatePredictTestButton();
     }
 
     function scheduleMapInvalidate() {
@@ -1127,6 +1165,7 @@
         loadEl.style.display = "none";
         scheduleMapInvalidate();
         updateLinkInfoPanel(null);
+        updatePredictTestButton();
         openNewPlanModal();
       } catch (e) {
         loadEl.style.display = "block";
@@ -1190,6 +1229,7 @@
       closeLinkMeasurePopup();
       pendingLinkMeasures = [];
       updateLinkInfoPanel(null);
+      updatePredictTestButton();
       updateSelectedLinkHint();
       document.getElementById("modalNew").classList.add("show");
     }
@@ -1241,6 +1281,7 @@
       renderTable();
       const selId = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
       updateLinkInfoPanel(selId);
+      updatePredictTestButton();
       updateSelectedLinkHint();
       showToast("方案已创建，可继续在地图上点选路段");
     }
@@ -1515,6 +1556,7 @@
       document.getElementById("btnExport").addEventListener("click", exportPlansCsv);
       document.getElementById("btnNewPlan").addEventListener("click", () => enterCreateMode());
       document.getElementById("btnBackToList").addEventListener("click", cancelCreateFlow);
+      document.getElementById("btnPredictTest").addEventListener("click", runPredictionTest);
       document.getElementById("btnModalCancel").addEventListener("click", cancelCreateFlow);
       document.getElementById("btnModalCloseX").addEventListener("click", closeNewPlanModal);
       document.getElementById("formNewPlan").addEventListener("submit", (e) => {

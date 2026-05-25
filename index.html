@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>预测结果 - 路网对比</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/results-map.css" />
+</head>
+<body>
+  <header class="page-header">
+    <a href="plans.html" class="back-link">← 方案列表</a>
+    <h1 id="pageTitle">预测结果</h1>
+    <p id="pageSubtitle" class="subtitle"></p>
+  </header>
+
+  <div id="alertBox" class="alert alert-error" hidden></div>
+  <div id="loadingBox" class="loading">正在加载路网与结果数据…</div>
+
+  <div class="toolbar" id="toolbar" hidden>
+    <div class="metric-group" role="group" aria-label="指标切换">
+      <button type="button" class="metric-btn" data-metric="volume" title="流量">流量</button>
+      <button type="button" class="metric-btn" data-metric="density" title="密度">密度</button>
+      <button type="button" class="metric-btn active" data-metric="speed" title="速度">速度</button>
+      <button type="button" class="metric-btn" data-metric="delay" title="延误">延误</button>
+    </div>
+    <label class="compare-toggle">
+      <input type="checkbox" id="chkCompare" />
+      <span>对比视图</span>
+    </label>
+  </div>
+
+  <main class="map-stage" id="mapStage" hidden>
+    <div class="view-single" id="viewSingle">
+      <div class="map-panel">
+        <span class="map-badge">交通组织方案</span>
+        <div id="mapPlan" class="map-container"></div>
+        <div class="map-legend" id="legendSingle"></div>
+      </div>
+    </div>
+    <div class="view-compare" id="viewCompare" hidden>
+      <div class="map-panel">
+        <span class="map-badge">基准模型</span>
+        <div id="mapBaseline" class="map-container"></div>
+        <div class="map-legend" id="legendBaseline"></div>
+      </div>
+      <div class="map-panel">
+        <span class="map-badge">交通组织方案</span>
+        <div id="mapPlanCompare" class="map-container"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+  <script src="js/map-results.js"></script>
+  <script>
+    MapResults.bootstrap().catch((err) => {
+      console.error(err);
+      const box = document.getElementById("alertBox");
+      box.hidden = false;
+      box.textContent = err.message || String(err);
+      document.getElementById("loadingBox").hidden = true;
+    });
+  </script>
+</body>
+</html>
