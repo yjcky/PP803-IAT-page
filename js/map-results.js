@@ -872,6 +872,42 @@
     return `路段 ${link.link_id}（节点 ${link.from_node} → ${link.to_node}）`;
   }
 
+  /** 事故发生后 1 小时影响区（绘制于曲线下方） */
+  const incidentImpactShadePlugin = {
+    id: "incidentImpactShade",
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea, scales } = chart;
+      const xScale = scales.x;
+      const yScale = scales.y;
+      if (!ctx || !chartArea || !xScale || !yScale) return;
+
+      let xEnd = 60;
+      const incidentDs = chart.data.datasets.find(
+        (ds) => ds.label && String(ds.label).indexOf("事故") === 0
+      );
+      if (incidentDs && incidentDs.data && incidentDs.data.length) {
+        let maxX = -Infinity;
+        incidentDs.data.forEach((p) => {
+          const x = p && p.x != null ? p.x : NaN;
+          if (!isNaN(x)) maxX = Math.max(maxX, x);
+        });
+        if (maxX > 0 && maxX < xEnd) xEnd = maxX;
+      }
+      if (xEnd <= 0) return;
+
+      const x0 = xScale.getPixelForValue(0);
+      const x1 = xScale.getPixelForValue(xEnd);
+      const left = Math.min(x0, x1);
+      const width = Math.abs(x1 - x0);
+      if (width <= 0) return;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 99, 132, 0.15)";
+      ctx.fillRect(left, chartArea.top, width, chartArea.bottom - chartArea.top);
+      ctx.restore();
+    }
+  };
+
   function getProhibitedIncidentLinks() {
     return linkMeasures
       .filter((m) => m.simu_no === simuNo && m.is_prohibited)
@@ -915,7 +951,7 @@
     const sel = document.getElementById("incidentSelect");
     if (!sel) return;
     const ids = getProhibitedIncidentLinks();
-    if (ids.length < 2) {
+    if (ids.length < 2 || selectedIncidentLinkId == null) {
       sel.hidden = true;
       sel.innerHTML = "";
       return;
@@ -967,6 +1003,7 @@
         incidentPropagationChart.destroy();
         incidentPropagationChart = null;
       }
+      updateIncidentSelect();
       return;
     }
 
@@ -1061,6 +1098,7 @@
     incidentPropagationChart = new Chart(canvas, {
       type: "line",
       data: { datasets },
+      plugins: [incidentImpactShadePlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -1094,6 +1132,7 @@
         }
       }
     });
+    updateIncidentSelect();
   }
 
   function formatMetricDisplay(value, metric) {

@@ -49,3 +49,8 @@
 - 质量检查：verify_upstream_links + gen_incident_speed_series 通过；npm 脚本跳过（无 package.json）
 
 - Learnings: 上游左/上邻与 Python link_topology 快照一致；仅方案曲线不叠基准
+
+## 2026-05-26 — US-006～US-007 — 高亮与多事故下拉
+
+- Chart.js incidentImpactShadePlugin：X=0～+60min 浅红矩形（按数据末端裁剪）
+- #incidentSelect：≥2 事故且已出图时显示，文案 link_id · 路名

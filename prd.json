@@ -92,7 +92,7 @@
         "本地 python -m http.server 启动后高亮区与曲线同时显示且无控制台报错"
       ],
       "priority": 6,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
@@ -107,7 +107,7 @@
         "本地 python -m http.server 启动后 simu_no=15 下拉切换无控制台报错"
       ],
       "priority": 7,
-      "passes": false,
+      "passes": true,
       "notes": ""
     }
   ]
