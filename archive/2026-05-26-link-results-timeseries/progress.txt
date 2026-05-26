@@ -1,0 +1,37 @@
+## Codebase Patterns
+
+- 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
+- CSV：`data/link_results_0.csv`（24×TIMEINT 基准）、`link_results_1.csv`、`link_results_15.csv`
+- 生成：`scripts/gen_link_results_timeseries.py`、`scripts/gen_demo_plan.py`
+- 结果页：`index.html?simu_no=N&hour=H` + `js/map-results.js`；按 TIMEINT 聚合 + Chart.js 折线图
+
+---
+
+## Ralph: link-results-timeseries
+
+## 2026-05-25 — US-001 — 日变曲线模板
+
+- scripts/gen_link_results_timeseries.py：`build_diurnal_profile(24)` 双峰日变
+
+## 2026-05-25 — US-002 — link_results_0 二十四小时
+
+- 生成 92688 行、3758 link、24 TIMEINT；备份 link_results_0.csv.bak
+
+## 2026-05-25 — US-003 — link_results_1
+
+- --plan 1：link 1 事故 + link 2 拥堵费，全天恒定空间衰减
+
+## 2026-05-25 — US-004 — link_results_15
+
+- gen_demo_plan 读 measures 固定 link；默认不 merge measures
+
+## 2026-05-25 — US-005～US-007 — 预测页时刻与折线图
+
+- map-results.js：按 TIMEINT 聚合、hour 滑块、Chart.js 路段 24h 曲线（懒缓存）
+- index.html + results-map.css
+
+## 2026-05-25 — US-008 — 文档
+
+- DATA_CSV §5.5、data/README.md 生成命令、AGENTS.md
+
+- Learnings: 折线图按 link 懒构建 hourly 序列，避免启动时 3758×24 全量聚合

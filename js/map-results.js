@@ -533,6 +533,45 @@
     return n;
   }
 
+  /** 释放 canvas 上已注册的 Chart.js 实例（避免「Canvas is already in use」） */
+  function releaseCanvasChart(canvas) {
+    if (!canvas || typeof Chart === "undefined") return;
+    const existing = Chart.getChart(canvas);
+    if (existing) {
+      try {
+        existing.destroy();
+      } catch (e) {
+        console.warn("releaseCanvasChart", e);
+      }
+    }
+  }
+
+  function destroyTimeSeriesChart() {
+    const canvas = document.getElementById("timeSeriesChart");
+    if (timeSeriesChart) {
+      try {
+        timeSeriesChart.destroy();
+      } catch (e) {
+        console.warn("destroyTimeSeriesChart", e);
+      }
+      timeSeriesChart = null;
+    }
+    releaseCanvasChart(canvas);
+  }
+
+  function destroyIncidentPropagationChart() {
+    const canvas = document.getElementById("incidentPropagationChart");
+    if (incidentPropagationChart) {
+      try {
+        incidentPropagationChart.destroy();
+      } catch (e) {
+        console.warn("destroyIncidentPropagationChart", e);
+      }
+      incidentPropagationChart = null;
+    }
+    releaseCanvasChart(canvas);
+  }
+
   function renderTimeSeriesChart() {
     const panel = document.getElementById("timeSeriesPanel");
     const placeholder = panel && panel.querySelector(".time-series-placeholder");
@@ -551,10 +590,7 @@
         scrubber.hidden = true;
         scrubber.setAttribute("aria-hidden", "true");
       }
-      if (timeSeriesChart) {
-        timeSeriesChart.destroy();
-        timeSeriesChart = null;
-      }
+      destroyTimeSeriesChart();
       return;
     }
 
@@ -664,7 +700,12 @@
       ds.pointHoverRadius = 6;
     });
 
-    if (timeSeriesChart) timeSeriesChart.destroy();
+    if (!datasets.length) {
+      destroyTimeSeriesChart();
+      return;
+    }
+
+    destroyTimeSeriesChart();
     timeSeriesChart = new Chart(canvas, {
       type: "line",
       data: { labels, datasets },
@@ -999,10 +1040,7 @@
       if (wrap) wrap.hidden = true;
       if (footnote) footnote.hidden = true;
       if (subtitle) subtitle.hidden = true;
-      if (incidentPropagationChart) {
-        incidentPropagationChart.destroy();
-        incidentPropagationChart = null;
-      }
+      destroyIncidentPropagationChart();
       updateIncidentSelect();
       return;
     }
@@ -1093,7 +1131,7 @@
       subtitle.textContent = sub;
     }
 
-    if (incidentPropagationChart) incidentPropagationChart.destroy();
+    destroyIncidentPropagationChart();
 
     incidentPropagationChart = new Chart(canvas, {
       type: "line",
@@ -1508,6 +1546,8 @@
   async function setViewMode(mode) {
     viewMode = mode;
     updateCompareButton();
+    destroyTimeSeriesChart();
+    destroyIncidentPropagationChart();
     destroyMaps();
     if (mode === "compare") {
       await initCompareMaps();
@@ -1701,9 +1741,14 @@
     bindTimeToolbar();
     bindToolbar();
     bindIncidentSelect();
-    updateIncidentSelect();
     updateCompareButton();
     await setViewMode("single");
+    const incidentLinks = getProhibitedIncidentLinks();
+    if (incidentLinks.length > 0) {
+      selectIncidentForPropagation(incidentLinks[0]);
+    } else {
+      updateIncidentSelect();
+    }
   }
 
   global.MapResults = { bootstrap };

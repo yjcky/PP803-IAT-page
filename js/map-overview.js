@@ -13,6 +13,8 @@
   let polylineByLinkId = {};
   let selectedLinkId = null;
   let prohibitedLinkIds = new Set();
+  /** linkId -> fee_amount（展示用） */
+  let feeLinkById = new Map();
   let onLinkSelectCallback = null;
   let openPopup = null;
 
@@ -98,6 +100,9 @@
     if (prohibitedLinkIds.has(linkId)) {
       return { color: "#CC3333", weight: 5 };
     }
+    if (feeLinkById.has(linkId)) {
+      return { color: "#d48806", weight: 4 };
+    }
     if (linkId === selectedLinkId) {
       return { color: "#3366CC", weight: 5 };
     }
@@ -115,34 +120,81 @@
     Object.keys(polylineByLinkId).forEach((id) => applyLinkStyle(parseInt(id, 10)));
   }
 
-  function setProhibitedLinks(linkIds) {
+  function setMeasureMarkers(options) {
+    const opts = options || {};
     prohibitedLinkIds = new Set(
-      (linkIds || []).filter((id) => id != null && id !== "").map((id) => Number(id))
+      (opts.prohibitedLinkIds || [])
+        .filter((id) => id != null && id !== "")
+        .map((id) => Number(id))
     );
+    feeLinkById = new Map();
+    (opts.feeLinks || []).forEach((item) => {
+      const id =
+        item && typeof item === "object" ? Number(item.link_id) : Number(item);
+      if (isNaN(id)) return;
+      const fee =
+        item && typeof item === "object" && item.fee_amount != null
+          ? String(item.fee_amount)
+          : "";
+      feeLinkById.set(id, fee);
+    });
     refreshAllStyles();
-    updateProhibitedMarkers();
+    updateMeasureMarkers();
   }
 
-  function clearProhibitedLinks() {
+  function setProhibitedLinks(linkIds) {
+    setMeasureMarkers({
+      prohibitedLinkIds: linkIds,
+      feeLinks: Array.from(feeLinkById.entries()).map(([link_id, fee_amount]) => ({
+        link_id,
+        fee_amount
+      }))
+    });
+  }
+
+  function clearMeasureMarkers() {
     prohibitedLinkIds = new Set();
+    feeLinkById = new Map();
     refreshAllStyles();
     if (markerLayer) markerLayer.clearLayers();
   }
 
-  function updateProhibitedMarkers() {
+  function clearProhibitedLinks() {
+    clearMeasureMarkers();
+  }
+
+  function buildMeasureMarkerHtml(linkId) {
+    const parts = [];
+    if (prohibitedLinkIds.has(linkId)) {
+      parts.push('<span class="link-prohibit-icon" title="禁行" aria-hidden="true">⛔</span>');
+    }
+    if (feeLinkById.has(linkId)) {
+      const fee = feeLinkById.get(linkId);
+      const title = fee ? `调费 ${fee} 元` : "调费";
+      parts.push(
+        `<span class="link-fee-icon" title="${title.replace(/"/g, "&quot;")}" aria-hidden="true">💰</span>`
+      );
+    }
+    return parts.join("");
+  }
+
+  function updateMeasureMarkers() {
     if (!markerLayer) return;
     markerLayer.clearLayers();
-    const icon = L.divIcon({
-      className: "link-prohibit-marker",
-      html: '<span aria-hidden="true">⛔</span>',
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-    prohibitedLinkIds.forEach((linkId) => {
+    const linkIds = new Set([...prohibitedLinkIds, ...feeLinkById.keys()]);
+    linkIds.forEach((linkId) => {
+      const html = buildMeasureMarkerHtml(linkId);
+      if (!html) return;
       const latLng = getLatLngForLink(linkId);
-      if (latLng) {
-        L.marker(latLng, { icon, interactive: false }).addTo(markerLayer);
-      }
+      if (!latLng) return;
+      const w = prohibitedLinkIds.has(linkId) && feeLinkById.has(linkId) ? 44 : 26;
+      const icon = L.divIcon({
+        className: "link-measure-marker",
+        html,
+        iconSize: [w, 24],
+        iconAnchor: [w / 2, 12]
+      });
+      L.marker(latLng, { icon, interactive: false }).addTo(markerLayer);
     });
   }
 
@@ -315,7 +367,9 @@
     setOnLinkSelect,
     showPopup,
     closeLinkPopup,
+    setMeasureMarkers,
     setProhibitedLinks,
+    clearMeasureMarkers,
     clearProhibitedLinks,
     getBaseLinksCount: () => baseLinks.length
   };

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>预测结果 - 路网对比</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/results-map.css" />
+  <link rel="stylesheet" href="css/results-map.css?v=20260528e" />
 </head>
 <body>
   <header class="page-header">
@@ -18,12 +18,11 @@
   <div id="loadingBox" class="loading">正在加载路网与结果数据…</div>
 
   <main class="results-dashboard" id="mapStage" hidden>
-    <div class="results-dashboard__top">
     <section class="panel-card panel-map" aria-label="路网地图">
       <header class="panel-card__head panel-card__head--map">
         <div class="panel-card__head-top">
           <h2 class="panel-card__title">路网态势</h2>
-          <span class="panel-card__hint">点击路段查看下方时序</span>
+          <span class="panel-card__hint">点击路段或事故图标查看下方时序</span>
         </div>
         <div class="toolbar" id="toolbar">
           <div class="metric-group" role="group" aria-label="指标切换">
@@ -74,28 +73,6 @@
     </section>
 
     <section
-      class="panel-card panel-incident-propagation"
-      id="incidentPropagationPanel"
-      aria-label="事故传播"
-    >
-      <header class="panel-card__head panel-card__head--incident">
-        <h2 class="panel-card__title">事故传播</h2>
-        <select id="incidentSelect" class="incident-select" hidden aria-label="选择事故点"></select>
-        <p class="panel-card__subtitle" id="incidentPropagationSubtitle" hidden></p>
-      </header>
-      <div class="panel-card__body panel-card__body--incident">
-        <p class="incident-placeholder">点击地图上事故图标查看传播时序</p>
-        <p class="incident-footnote" id="incidentPropagationFootnote" hidden>
-          浅色区域：事故发生后 1 小时
-        </p>
-        <div class="incident-chart-wrap" hidden>
-          <canvas id="incidentPropagationChart" height="240"></canvas>
-        </div>
-      </div>
-    </section>
-    </div>
-
-    <section
       class="panel-card panel-chart"
       id="timeSeriesPanel"
       aria-label="路段时序"
@@ -121,12 +98,33 @@
         </div>
       </div>
     </section>
+
+    <section
+      class="panel-card panel-incident-propagation"
+      id="incidentPropagationPanel"
+      aria-label="事故传播"
+    >
+      <header class="panel-card__head panel-card__head--incident">
+        <h2 class="panel-card__title">事故传播</h2>
+        <select id="incidentSelect" class="incident-select" hidden aria-label="选择事故点"></select>
+        <p class="panel-card__subtitle" id="incidentPropagationSubtitle" hidden></p>
+      </header>
+      <div class="panel-card__body panel-card__body--incident">
+        <p class="incident-placeholder">本方案无事故点，或请点击地图上 ⛔ 图标</p>
+        <p class="incident-footnote" id="incidentPropagationFootnote" hidden>
+          浅色区域：事故发生后 1 小时
+        </p>
+        <div class="incident-chart-wrap" hidden>
+          <canvas id="incidentPropagationChart" height="220"></canvas>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
   <script src="js/link-topology.js?v=20260528"></script>
-  <script src="js/map-results.js?v=20260528c"></script>
+  <script src="js/map-results.js?v=20260528f"></script>
   <script>
     MapResults.bootstrap().catch((err) => {
       console.error(err);

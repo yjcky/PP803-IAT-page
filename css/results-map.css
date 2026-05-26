@@ -4,9 +4,8 @@ body {
   background: #eef1f5;
   color: #333;
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .page-header {
   padding: 12px 20px;
@@ -51,44 +50,21 @@ body {
 .alert-error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
 .loading { padding: 24px; text-align: center; color: #666; flex-shrink: 0; }
 
-/* —— 仪表盘：上行（地图 + 事故传播）+ 下行（路段 24h） —— */
+/* —— 仪表盘：可纵向滚动；各区块固定高度，图表不被挤压 —— */
 .results-dashboard {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) clamp(220px, 30vh, 300px);
-  grid-template-columns: 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  padding: 12px 20px 20px;
-  overflow: hidden;
-}
-
-.results-dashboard__top {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 16px;
-  overflow: hidden;
-}
-
-@media (min-width: 1280px) {
-  .results-dashboard__top {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 34%);
-    grid-template-rows: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 1279px) {
-  .results-dashboard__top {
-    grid-template-rows: minmax(280px, 45vh) minmax(220px, 28vh);
-  }
+  padding: 12px 20px 32px;
+  max-width: 1600px;
+  margin: 0 auto;
+  width: 100%;
 }
 
 .panel-incident-propagation {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  flex-shrink: 0;
 }
 
 .panel-card__head--incident {
@@ -108,15 +84,15 @@ body {
   display: flex;
   flex-direction: column;
   padding: 8px 12px 12px;
-  min-height: 0;
+  flex-shrink: 0;
 }
 
 .incident-placeholder {
   font-size: 13px;
   color: #8c8c8c;
   text-align: center;
-  padding: 24px 12px;
-  flex: 1;
+  padding: 48px 12px;
+  min-height: 120px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -134,8 +110,9 @@ body {
 }
 
 .incident-chart-wrap {
-  flex: 1;
-  min-height: 0;
+  height: 240px;
+  min-height: 240px;
+  flex-shrink: 0;
   position: relative;
 }
 
@@ -149,10 +126,6 @@ body {
   display: none !important;
 }
 
-#timeSeriesPanel {
-  grid-column: 1 / -1;
-}
-
 .panel-card {
   background: #fff;
   border: 1px solid #e4e7ec;
@@ -160,7 +133,7 @@ body {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  flex-shrink: 0;
   overflow: hidden;
 }
 
@@ -201,9 +174,8 @@ body {
 }
 
 .panel-card__body {
-  flex: 1;
-  min-height: 0;
   position: relative;
+  flex-shrink: 0;
 }
 
 /* 地图卡片顶栏：标题 + 控制条 */
@@ -271,18 +243,19 @@ body {
   color: #1f2937;
 }
 
-/* 地图卡片：占网格第一行，Leaflet 铺满 body */
+/* 地图卡片：固定可视高度，页面可滚动 */
 .panel-map {
-  min-height: 0;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .panel-card__body--map {
   background: #e8ecf0;
-  flex: 1;
-  min-height: 0;
+  height: 480px;
+  min-height: 480px;
   position: relative;
+  flex-shrink: 0;
 }
 
 .map-workspace {
@@ -358,29 +331,29 @@ body {
   flex-shrink: 0;
 }
 
-/* 时序图卡片：占网格第二行，贴底 */
+/* 路段 24h 时序：固定图表高度 220px */
 .panel-chart {
-  min-height: 0;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .panel-card__body--chart {
   display: flex;
   flex-direction: column;
   padding: 8px 12px 12px;
-  min-height: 0;
+  flex-shrink: 0;
 }
 
 .time-series-placeholder {
-  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 13px;
   color: #999;
   text-align: center;
-  padding: 24px 16px;
+  padding: 48px 16px;
+  min-height: 120px;
   margin: 0;
 }
 
@@ -389,10 +362,10 @@ body {
 }
 
 .time-series-chart-wrap {
-  flex: 1;
-  min-height: 200px;
+  height: 220px;
+  min-height: 220px;
+  flex-shrink: 0;
   position: relative;
-  overflow: hidden;
 }
 
 /* 折线图当前时刻指示线（可拖动） */
@@ -514,9 +487,12 @@ body {
 
 @media (max-width: 768px) {
   .results-dashboard {
-    grid-template-rows: minmax(280px, 1fr) clamp(200px, 28vh, 260px);
-    padding: 10px 12px 16px;
+    padding: 10px 12px 24px;
     gap: 12px;
+  }
+  .panel-card__body--map {
+    height: 360px;
+    min-height: 360px;
   }
   .panel-map .toolbar {
     flex-direction: column;

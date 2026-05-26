@@ -276,8 +276,23 @@
     .link-popup-actions { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
     .link-popup-actions .btn-save { background: #1890ff; color: #fff; border: none; padding: 6px 16px; border-radius: 4px; cursor: pointer; }
     .link-popup-actions .btn-del { background: #ff4d4f; color: #fff; border: none; padding: 6px 16px; border-radius: 4px; cursor: pointer; }
-    .link-prohibit-marker {
-      background: transparent; border: none; font-size: 18px; line-height: 24px; text-align: center;
+    .link-measure-marker {
+      background: transparent;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .link-measure-marker .link-prohibit-icon {
+      font-size: 18px;
+      line-height: 24px;
+    }
+    .link-measure-marker .link-fee-icon {
+      font-size: 18px;
+      line-height: 24px;
     }
     .map-predict-bar {
       display: none;
@@ -440,7 +455,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
-  <script src="js/map-overview.js"></script>
+  <script src="js/map-overview.js?v=20260528h"></script>
   <script>
     const CONFIG = {
       DATA_PATH: "data/plans.csv",
@@ -1021,8 +1036,16 @@
     function refreshMeasureVisual() {
       if (typeof MapOverview === "undefined") return;
       const list = getMeasuresList();
-      const prohibitedIds = list.filter((m) => parseBool01(m.is_prohibited)).map((m) => m.link_id);
-      MapOverview.setProhibitedLinks(prohibitedIds);
+      const prohibitedIds = list
+        .filter((m) => parseBool01(m.is_prohibited))
+        .map((m) => m.link_id);
+      const feeLinks = list
+        .filter((m) => parseBool01(m.has_congestion_fee))
+        .map((m) => ({
+          link_id: m.link_id,
+          fee_amount: m.fee_amount !== "" && m.fee_amount != null ? m.fee_amount : ""
+        }));
+      MapOverview.setMeasureMarkers({ prohibitedLinkIds: prohibitedIds, feeLinks });
     }
 
     function buildLinkPopupHtml(link, measure) {

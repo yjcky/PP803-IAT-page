@@ -1,0 +1,130 @@
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/link-results-timeseries",
+  "description": "24 小时 link_results 时序数据生成（0/1/15）与预测结果页时刻滑块、路段折线图",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "24 小时日变曲线模板",
+      "description": "作为数据脚本维护者，我希望有一套可复现的 24 点 flow/speed/delay 归一化曲线，以便全网路段共享同一日变形态且与参考图一致。",
+      "acceptanceCriteria": [
+        "scripts/gen_link_results_timeseries.py 提供 build_diurnal_profile(steps=24) 返回 flow/speed/delay 各 24 个浮点数",
+        "flow 在 h=8 与 h=18 为全日两个最大值（允许 ±1 小时平滑），h=0..5 与 h=22..23 为低谷",
+        "speed 与 flow 整体负相关；delay 与 flow 正相关，delay 为 0–1 相对延误比例（非秒）",
+        "曲线由脚本内参数化函数生成，不得从 viz_data.json 逐字复制",
+        "Tests pass: python -c \"from scripts.gen_link_results_timeseries import build_diurnal_profile; p=build_diurnal_profile(24); assert len(p['flow'])==24 and p['flow'][8]>=p['flow'][2]\" exits 0"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "生成 link_results_0.csv（24 步基准）",
+      "description": "作为演示数据工程师，我希望从 base_link_info.csv 生成 PP803 兼容的基准结果文件，以便地图可按小时展示全网交通状态。",
+      "acceptanceCriteria": [
+        "运行 python scripts/gen_link_results_timeseries.py --baseline 生成 data/link_results_0.csv",
+        "distinct LINK_ID 数量为 3758，与 base_link_info.csv 的 link_id 集合一致",
+        "TIMEINT 恰好 24 个：0-3600 至 82800-86400（每小时 3600 秒）",
+        "每个 (LINK_ID, TIMEINT) 的 LINKEVALSEGMENT 行集与生成前单时段模板一致",
+        "总行数约 3862×24（±1%）；列名符合 docs/DATA_CSV.md §5",
+        "Tests pass: python scripts/gen_link_results_timeseries.py --baseline exits 0"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "生成 link_results_1.csv（simu_no=1）",
+      "description": "作为演示数据工程师，我希望 link_results_1.csv 在 24 个时刻均体现 link_measures.csv 中 simu_no=1 的措施影响，以便方案 1 在任意时刻对比基准均有可见差异。",
+      "acceptanceCriteria": [
+        "措施固定 link_id=1 事故禁行、link_id=2 拥堵费（与 data/link_measures.csv 一致），不重新随机选点",
+        "复用 gen_demo_plan 的 BFS/decay/build_impacts；影响系数全天 24 步恒定（不随时段变化）",
+        "link_results_1.csv 行数与 link_results_0.csv 相同，含 24 个 TIMEINT",
+        "事故点及邻域相对同时刻基准：延误/密度升高、速度降低；收费点符合 toll 分支逻辑",
+        "Tests pass: python scripts/gen_link_results_timeseries.py --plan 1 exits 0"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "生成 link_results_15.csv（CBD 演示）",
+      "description": "作为演示数据工程师，我希望 simu_no=15 的结果与新版 24 步基准对齐，并保持中央网格双事故与拥堵费联动的空间模式。",
+      "acceptanceCriteria": [
+        "gen_demo_plan.generate_result 遍历 24 步基准逐行施加影响，禁止仅复制旧单时段文件",
+        "link_results_15.csv 含 24 个 TIMEINT，行数与基准一致",
+        "link_measures simu_no=15（11086、392 禁行，1047 拥堵费）在 24 小时各时刻均有可见差异",
+        "默认 --no-merge 不修改 link_measures.csv；选点仍为中心网格逻辑",
+        "Tests pass: python scripts/gen_demo_plan.py exits 0"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "前端按 TIMEINT 聚合着色",
+      "description": "作为交通分析师，我希望拖动时间滑块时地图展示对应小时的聚合指标，而不是全天混合值。",
+      "acceptanceCriteria": [
+        "js/map-results.js 保留原始行数据；aggregateResults(rows, timeint) 仅聚合匹配时段",
+        "hour 0 对应 TIMEINT 0-3600；启动时解析并排序 24 个 distinct TIMEINT",
+        "切换时刻调用 rebuildLinkMetrics + refreshMapStyles，3 秒内完成，不全量重建 Leaflet",
+        "对比视图下基准与方案使用同一 currentHour",
+        "无数据路段显示灰色，不抛异常",
+        "本地 python -m http.server 启动后 index.html?simu_no=15 无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "时间滑块与 URL hour",
+      "description": "作为用户，我希望用时间轴选择当前小时，进入页面时默认早高峰 08:00。",
+      "acceptanceCriteria": [
+        "index.html 含时间滑块 0–23，标签 HH:00，默认 hour=8",
+        "拖动滑块同步更新地图着色与 currentHour 状态",
+        "URL ?hour=17 时初始为 17；非法值回退 8",
+        "timeintFromHour(h) 生成 h*3600-(h+1)*3600 格式 TIMEINT",
+        "滑块具备 aria-valuemin/max/now",
+        "本地 python -m http.server 启动后拖动滑块无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "title": "主图下方路段时序折线图",
+      "description": "作为交通分析师，我希望点击路段后在主图下方看到该路段 24 小时流量/速度/延误曲线，以便理解日内变化与方案影响。",
+      "acceptanceCriteria": [
+        "index.html 在 mapStage 下增加 #timeSeriesPanel；未选路段时显示占位文案",
+        "点击路段或措施 Marker 触发 selectLinkForChart(linkId)，标题含 formatRoadName",
+        "Chart.js 4 CDN：流量左轴、速度右轴、延误右轴虚线；buildHourlySeries 返回 24 点 link 级序列",
+        "对比视图显示基准与方案双系列图例；滑块时刻有竖线或高亮标记",
+        "切换路段 300ms 内重绘；缓存 per-link 序列",
+        "本地 python -m http.server 启动后点击路段与滑块联动无控制台报错"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-008",
+      "title": "文档与生成说明",
+      "description": "作为协作者，我希望文档说明如何再生成三份 CSV，以便替换演示数据时不踩坑。",
+      "acceptanceCriteria": [
+        "docs/DATA_CSV.md §5 增加 24 时段 TIMEINT 编码与约 9.2 万行规模说明",
+        "data/README.md 增加 python 生成命令、随机种子 20260525、备份提示",
+        "AGENTS.md 数据节注明 link_results 含 24 步时段",
+        "Tests pass: 三份生成命令在 README 中可逐条复制执行"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": ""
+    }
+  ]
+}
