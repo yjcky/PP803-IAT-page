@@ -51,15 +51,106 @@ body {
 .alert-error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
 .loading { padding: 24px; text-align: center; color: #666; flex-shrink: 0; }
 
-/* —— 仪表盘：上图 (~62vh) + 下图 (~30vh) —— */
+/* —— 仪表盘：上行（地图 + 事故传播）+ 下行（路段 24h） —— */
 .results-dashboard {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) clamp(220px, 30vh, 300px);
+  grid-template-columns: 1fr;
   gap: 16px;
   padding: 12px 20px 20px;
   overflow: hidden;
+}
+
+.results-dashboard__top {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  overflow: hidden;
+}
+
+@media (min-width: 1280px) {
+  .results-dashboard__top {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 34%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1279px) {
+  .results-dashboard__top {
+    grid-template-rows: minmax(280px, 45vh) minmax(220px, 28vh);
+  }
+}
+
+.panel-incident-propagation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.panel-card__head--incident {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.incident-select {
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  max-width: 100%;
+}
+
+.panel-card__body--incident {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px 12px;
+  min-height: 0;
+}
+
+.incident-placeholder {
+  font-size: 13px;
+  color: #8c8c8c;
+  text-align: center;
+  padding: 24px 12px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel-incident-propagation.has-chart .incident-placeholder {
+  display: none;
+}
+
+.incident-footnote {
+  font-size: 11px;
+  color: #8c8c8c;
+  margin: 0 0 4px;
+  flex-shrink: 0;
+}
+
+.incident-chart-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.incident-chart-wrap canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.incident-chart-wrap[hidden],
+.incident-footnote[hidden] {
+  display: none !important;
+}
+
+#timeSeriesPanel {
+  grid-column: 1 / -1;
 }
 
 .panel-card {

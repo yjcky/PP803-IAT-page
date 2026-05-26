@@ -6,6 +6,7 @@
   const BASELINE_CSV = "data/link_results_0.csv";
   const PLANS_CSV = "data/plans.csv";
   const MEASURES_CSV = "data/link_measures.csv";
+  const INCIDENT_SPEED_CSV = "data/incident_speed_series.csv";
   const STORAGE_KEY = "pp803-plans-v1";
   const FALLBACK_RESULT_CSV = "link_results_1.csv";
   const BATCH_SIZE = 200;
@@ -72,6 +73,13 @@
   let currentHour = 8;
   let timeSeriesChart = null;
   let selectedChartLinkId = null;
+  let selectedIncidentLinkId = null;
+  let incidentPropagationChart = null;
+  let incidentSpeedIndex = null;
+  let nodeToLinks = null;
+  let planEventTime = "08:00";
+  let planEventTimeIsDefault = false;
+  let incidentSelectBound = false;
   let chartScrubberBound = false;
   let hourlyCacheBaseline = {};
   let hourlyCachePlan = {};
@@ -864,6 +872,230 @@
     return `路段 ${link.link_id}（节点 ${link.from_node} → ${link.to_node}）`;
   }
 
+  function getProhibitedIncidentLinks() {
+    return linkMeasures
+      .filter((m) => m.simu_no === simuNo && m.is_prohibited)
+      .map((m) => m.link_id);
+  }
+
+  function buildIncidentSpeedIndex(rows) {
+    const index = new Map();
+    rows.forEach((row) => {
+      const simu = parseInt(row.simu_no, 10);
+      const linkId = parseInt(row.link_id, 10);
+      const role = String(row.role || "").trim();
+      const off = parseInt(row.offset_min, 10);
+      const spd = parseFloat(row.speed_kmh);
+      if (isNaN(simu) || isNaN(linkId) || isNaN(off) || isNaN(spd)) return;
+      const key = `${simu}|${linkId}|${role}`;
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push({ x: off, y: spd });
+    });
+    index.forEach((pts) => pts.sort((a, b) => a.x - b.x));
+    return index;
+  }
+
+  function getIncidentSeries(simu, linkId, role) {
+    if (!incidentSpeedIndex) return [];
+    const key = `${simu}|${linkId}|${role}`;
+    return incidentSpeedIndex.get(key) || [];
+  }
+
+  function resolvePlanEventTime() {
+    if (planMeta && planMeta.event_time) {
+      planEventTime = String(planMeta.event_time).trim();
+      planEventTimeIsDefault = false;
+      return;
+    }
+    planEventTime = `${String(currentHour).padStart(2, "0")}:00`;
+    planEventTimeIsDefault = true;
+  }
+
+  function updateIncidentSelect() {
+    const sel = document.getElementById("incidentSelect");
+    if (!sel) return;
+    const ids = getProhibitedIncidentLinks();
+    if (ids.length < 2) {
+      sel.hidden = true;
+      sel.innerHTML = "";
+      return;
+    }
+    sel.hidden = false;
+    sel.innerHTML = ids
+      .map((id) => {
+        const link = baseLinks.find((l) => l.link_id === id);
+        const label = `${id} · ${formatRoadName(link)}`;
+        const selected = id === selectedIncidentLinkId ? " selected" : "";
+        return `<option value="${id}"${selected}>${escapeHtml(label)}</option>`;
+      })
+      .join("");
+  }
+
+  function bindIncidentSelect() {
+    if (incidentSelectBound) return;
+    const sel = document.getElementById("incidentSelect");
+    if (!sel) return;
+    incidentSelectBound = true;
+    sel.addEventListener("change", () => {
+      const id = parseInt(sel.value, 10);
+      if (!isNaN(id)) selectIncidentForPropagation(id);
+    });
+  }
+
+  function selectIncidentForPropagation(linkId) {
+    selectedIncidentLinkId = linkId;
+    updateIncidentSelect();
+    renderIncidentPropagationChart();
+  }
+
+  function renderIncidentPropagationChart() {
+    const panel = document.getElementById("incidentPropagationPanel");
+    const placeholder = panel && panel.querySelector(".incident-placeholder");
+    const wrap = panel && panel.querySelector(".incident-chart-wrap");
+    const footnote = document.getElementById("incidentPropagationFootnote");
+    const subtitle = document.getElementById("incidentPropagationSubtitle");
+    const canvas = document.getElementById("incidentPropagationChart");
+    if (!panel || !canvas || typeof Chart === "undefined") return;
+
+    if (selectedIncidentLinkId == null) {
+      panel.classList.remove("has-chart");
+      if (placeholder) placeholder.hidden = false;
+      if (wrap) wrap.hidden = true;
+      if (footnote) footnote.hidden = true;
+      if (subtitle) subtitle.hidden = true;
+      if (incidentPropagationChart) {
+        incidentPropagationChart.destroy();
+        incidentPropagationChart = null;
+      }
+      return;
+    }
+
+    const link = baseLinks.find((l) => l.link_id === selectedIncidentLinkId);
+    const upstream =
+      global.LinkTopology && nodeToLinks
+        ? LinkTopology.findUpstreamLinks(
+            selectedIncidentLinkId,
+            baseLinks,
+            nodeToLinks
+          )
+        : { leftLinkId: null, topLinkId: null };
+
+    const datasets = [];
+    const warnings = [];
+
+    function addSeries(linkId, role, label, color, dashed) {
+      const pts = getIncidentSeries(simuNo, linkId, role);
+      if (!pts.length) {
+        warnings.push(`L${linkId} 无数据`);
+        return;
+      }
+      datasets.push({
+        label,
+        data: pts,
+        borderColor: color,
+        backgroundColor: color,
+        borderWidth: dashed ? 2 : 2.5,
+        borderDash: dashed ? [6, 4] : [],
+        pointRadius: 0,
+        tension: 0.25,
+        parsing: false
+      });
+    }
+
+    addSeries(
+      selectedIncidentLinkId,
+      "incident",
+      `事故 ${selectedIncidentLinkId}`,
+      "rgb(220, 53, 69)",
+      false
+    );
+
+    if (
+      upstream.leftLinkId != null &&
+      upstream.leftLinkId !== upstream.topLinkId
+    ) {
+      addSeries(
+        upstream.leftLinkId,
+        "upstream_left",
+        `上游-左 ${upstream.leftLinkId}`,
+        "rgb(54, 162, 235)",
+        true
+      );
+    } else if (upstream.leftLinkId != null) {
+      addSeries(
+        upstream.leftLinkId,
+        "upstream_left",
+        `上游 ${upstream.leftLinkId}`,
+        "rgb(54, 162, 235)",
+        true
+      );
+    }
+
+    if (
+      upstream.topLinkId != null &&
+      upstream.topLinkId !== upstream.leftLinkId
+    ) {
+      addSeries(
+        upstream.topLinkId,
+        "upstream_top",
+        `上游-上 ${upstream.topLinkId}`,
+        "rgb(37, 99, 168)",
+        true
+      );
+    }
+
+    panel.classList.add("has-chart");
+    if (placeholder) placeholder.hidden = true;
+    if (wrap) wrap.hidden = false;
+    if (footnote) footnote.hidden = false;
+    if (subtitle) {
+      subtitle.hidden = false;
+      let sub = `${formatRoadName(link)} · 事故时刻 ${planEventTime}`;
+      if (planEventTimeIsDefault) sub += "（默认）";
+      if (warnings.length) sub += ` · ${warnings.join("；")}`;
+      subtitle.textContent = sub;
+    }
+
+    if (incidentPropagationChart) incidentPropagationChart.destroy();
+
+    incidentPropagationChart = new Chart(canvas, {
+      type: "line",
+      data: { datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 200 },
+        scales: {
+          x: {
+            type: "linear",
+            min: -180,
+            max: 180,
+            title: {
+              display: true,
+              text: "相对事故发生时刻（分钟）"
+            },
+            ticks: { stepSize: 60 }
+          },
+          y: {
+            title: { display: true, text: "速度 (km/h)" },
+            beginAtZero: false
+          }
+        },
+        plugins: {
+          legend: { position: "top", labels: { boxWidth: 12 } },
+          tooltip: {
+            callbacks: {
+              title(items) {
+                const x = items[0] && items[0].parsed.x;
+                return x != null ? `T${x >= 0 ? "+" : ""}${x} 分钟` : "";
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
   function formatMetricDisplay(value, metric) {
     if (value == null || isNaN(value)) return "—";
     if (metric === "delay") return `${value.toFixed(2)}%`;
@@ -1107,7 +1339,11 @@
         const marker = L.marker(latLng, { icon, interactive: true });
         marker.on("click", (e) => {
           L.DomEvent.stopPropagation(e);
-          selectLinkForChart(m.link_id);
+          if (m.is_prohibited) {
+            selectIncidentForPropagation(m.link_id);
+          } else {
+            selectLinkForChart(m.link_id);
+          }
           openMeasurePopup(m, latLng, map);
         });
         marker.addTo(layer);
@@ -1243,6 +1479,9 @@
     if (selectedChartLinkId != null) {
       renderTimeSeriesChart();
     }
+    if (selectedIncidentLinkId != null) {
+      renderIncidentPropagationChart();
+    }
     scheduleMapResize();
   }
 
@@ -1299,7 +1538,9 @@
         return {
           simu_no: simu,
           name: p.name || `方案 ${simu}`,
-          result_file: p.result_file || FALLBACK_RESULT_CSV
+          result_file: p.result_file || FALLBACK_RESULT_CSV,
+          event_time: p.event_time || "",
+          event_date: p.event_date || ""
         };
       }
     }
@@ -1309,7 +1550,9 @@
     return {
       simu_no: simu,
       name: plan.name || `方案 ${simu}`,
-      result_file: plan.result_file || FALLBACK_RESULT_CSV
+      result_file: plan.result_file || FALLBACK_RESULT_CSV,
+      event_time: plan.event_time || "",
+      event_date: plan.event_date || ""
     };
   }
 
@@ -1370,10 +1613,11 @@
     document.getElementById("pageSubtitle").textContent =
       `${planMeta.name}（simu_no=${simuNo}）`;
 
-    const [linkRows, baseRows, planRows] = await Promise.all([
+    const [linkRows, baseRows, planRows, incidentSpeedRows] = await Promise.all([
       loadCSV(BASE_LINK_CSV),
       loadCSV(BASELINE_CSV),
-      loadPlanResultRows(planMeta.result_file)
+      loadPlanResultRows(planMeta.result_file),
+      loadCSV(INCIDENT_SPEED_CSV).catch(() => [])
     ]);
     const measureRows = measureRowsPre;
 
@@ -1401,6 +1645,12 @@
     rebuildLinkMetrics();
 
     linkMeasures = measureRows;
+    incidentSpeedIndex = buildIncidentSpeedIndex(incidentSpeedRows);
+    nodeToLinks =
+      global.LinkTopology && baseLinks.length
+        ? LinkTopology.buildNodeIndex(baseLinks)
+        : null;
+    resolvePlanEventTime();
 
     const allCoords = baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
     boundsLatLng = L.latLngBounds(allCoords);
@@ -1411,6 +1661,8 @@
     updateHourUi();
     bindTimeToolbar();
     bindToolbar();
+    bindIncidentSelect();
+    updateIncidentSelect();
     updateCompareButton();
     await setViewMode("single");
   }

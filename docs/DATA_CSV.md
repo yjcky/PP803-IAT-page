@@ -190,6 +190,20 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | 生成 | `python scripts/gen_link_results_timeseries.py --baseline --force` 等，见 [data/README.md](../data/README.md) |
 | 前端 | `index.html?hour=8` 选择当前小时；地图与折线图按该 `TIMEINT` 聚合 |
 
+### 5.6 incident_speed_series.csv（事故传播时序）
+
+以 **事故发生时刻为 0**、±180 分钟、**5 分钟**步长的路段速度，供 `index.html` 第三列「事故传播」图使用（仅方案速度，不叠加基准）。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `simu_no` | 整数 | 方案编号 |
+| `link_id` | 整数 | 路段 ID |
+| `role` | 枚举 | `incident` / `upstream_left` / `upstream_top` |
+| `offset_min` | 整数 | 相对事故时刻的分钟偏移（-180 … 180） |
+| `speed_kmh` | 浮点 | 速度 km/h |
+
+**生成**：`python scripts/gen_incident_speed_series.py`（读取 `plans.csv`、`link_measures.csv`、`link_results_{N}.csv`、`base_link_info.csv`）。
+
 ---
 
 ## 6. plans.csv

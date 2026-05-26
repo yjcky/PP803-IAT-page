@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Verify upstream link detection snapshots."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from link_topology import find_upstream_links, load_base_links
+
+# Snapshots from base_link_info topology (2026-05-26)
+EXPECTED = {
+    1: {"leftLinkId": 10001, "topLinkId": 1004122},
+    11086: {"leftLinkId": 1530, "topLinkId": 1530},
+    392: {"leftLinkId": 10452, "topLinkId": 10452},
+}
+
+
+def main() -> int:
+    links, node_links = load_base_links()
+    failed = 0
+    for incident_id, want in EXPECTED.items():
+        got = find_upstream_links(incident_id, links, node_links)
+        if got != want:
+            print(f"FAIL link_id={incident_id}: got {got}, want {want}")
+            failed += 1
+        else:
+            print(f"OK link_id={incident_id}: {got}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

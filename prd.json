@@ -1,18 +1,20 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/link-results-timeseries",
-  "description": "24 小时 link_results 时序数据生成（0/1/15）与预测结果页时刻滑块、路段折线图",
+  "branchName": "ralph/incident-propagation-chart",
+  "description": "预测结果页第三列事故传播速度时序图：±3h 方案曲线、左/上上游、点击 ⛔ 触发",
   "userStories": [
     {
       "id": "US-001",
-      "title": "24 小时日变曲线模板",
-      "description": "作为数据脚本维护者，我希望有一套可复现的 24 点 flow/speed/delay 归一化曲线，以便全网路段共享同一日变形态且与参考图一致。",
+      "title": "分钟级事故传播演示数据",
+      "description": "作为演示数据工程师，我希望生成以事故时刻为中心的 5 分钟步长速度序列，以便第三列能绘制平滑的 ±180 分钟曲线。",
       "acceptanceCriteria": [
-        "scripts/gen_link_results_timeseries.py 提供 build_diurnal_profile(steps=24) 返回 flow/speed/delay 各 24 个浮点数",
-        "flow 在 h=8 与 h=18 为全日两个最大值（允许 ±1 小时平滑），h=0..5 与 h=22..23 为低谷",
-        "speed 与 flow 整体负相关；delay 与 flow 正相关，delay 为 0–1 相对延误比例（非秒）",
-        "曲线由脚本内参数化函数生成，不得从 viz_data.json 逐字复制",
-        "Tests pass: python -c \"from scripts.gen_link_results_timeseries import build_diurnal_profile; p=build_diurnal_profile(24); assert len(p['flow'])==24 and p['flow'][8]>=p['flow'][2]\" exits 0"
+        "新增 scripts/gen_incident_speed_series.py，读取 plans.csv、link_measures.csv、base_link_info.csv、link_results_{N}.csv",
+        "输出 data/incident_speed_series.csv，列含 simu_no、link_id、role（incident/upstream_left/upstream_top）、offset_min、speed_kmh",
+        "对含 is_prohibited=1 的方案（至少 simu_no=1、15）输出 offset_min -180..180 步长 5 分钟（73 点/系列）",
+        "事故 link 在 t=0 附近 speed 低于前后常态；上游系列整体偏低或滞后 5–15 分钟",
+        "单方案相关行总量 fetch 体积 < 200KB",
+        "docs/DATA_CSV.md 增加 incident_speed_series.csv 说明",
+        "Tests pass: python scripts/gen_incident_speed_series.py exits 0"
       ],
       "priority": 1,
       "passes": true,
@@ -20,15 +22,14 @@
     },
     {
       "id": "US-002",
-      "title": "生成 link_results_0.csv（24 步基准）",
-      "description": "作为演示数据工程师，我希望从 base_link_info.csv 生成 PP803 兼容的基准结果文件，以便地图可按小时展示全网交通状态。",
+      "title": "上游路段左邻上邻识别",
+      "description": "作为数据工程师，我希望系统自动识别事故路段左侧与上方的相邻 link，以便无需在 link_measures 中手工配置上游。",
       "acceptanceCriteria": [
-        "运行 python scripts/gen_link_results_timeseries.py --baseline 生成 data/link_results_0.csv",
-        "distinct LINK_ID 数量为 3758，与 base_link_info.csv 的 link_id 集合一致",
-        "TIMEINT 恰好 24 个：0-3600 至 82800-86400（每小时 3600 秒）",
-        "每个 (LINK_ID, TIMEINT) 的 LINKEVALSEGMENT 行集与生成前单时段模板一致",
-        "总行数约 3862×24（±1%）；列名符合 docs/DATA_CSV.md §5",
-        "Tests pass: python scripts/gen_link_results_timeseries.py --baseline exits 0"
+        "新增 js/link-topology.js（或 map-results.js 内模块）实现 findUpstreamLinks(incidentLinkId, baseLinks) 返回 { leftLinkId, topLinkId }",
+        "左邻：拓扑相邻且几何中心 X 小于事故段中心的最近 link；上邻：拓扑相邻且中心 Y 小于事故段中心的最近 link（L.CRS.Simple）",
+        "共享 from_node/to_node 视为相邻；左与上为同一 link_id 时仅返回一侧",
+        "map-results.js 在路网加载后构建端点索引，bootstrap 时挂接 findUpstreamLinks",
+        "Tests pass: python scripts/verify_upstream_links.py exits 0（覆盖 simu_no=1 link_id=1 与 simu_no=15 事故点快照）"
       ],
       "priority": 2,
       "passes": true,
@@ -36,14 +37,14 @@
     },
     {
       "id": "US-003",
-      "title": "生成 link_results_1.csv（simu_no=1）",
-      "description": "作为演示数据工程师，我希望 link_results_1.csv 在 24 个时刻均体现 link_measures.csv 中 simu_no=1 的措施影响，以便方案 1 在任意时刻对比基准均有可见差异。",
+      "title": "三列布局与事故传播面板",
+      "description": "作为交通分析师，我希望在预测结果页右侧看到独立的「事故传播」图区域，以便与下方「路段 24 小时时序」区分。",
       "acceptanceCriteria": [
-        "措施固定 link_id=1 事故禁行、link_id=2 拥堵费（与 data/link_measures.csv 一致），不重新随机选点",
-        "复用 gen_demo_plan 的 BFS/decay/build_impacts；影响系数全天 24 步恒定（不随时段变化）",
-        "link_results_1.csv 行数与 link_results_0.csv 相同，含 24 个 TIMEINT",
-        "事故点及邻域相对同时刻基准：延误/密度升高、速度降低；收费点符合 toll 分支逻辑",
-        "Tests pass: python scripts/gen_link_results_timeseries.py --plan 1 exits 0"
+        "index.html 增加 #incidentPropagationPanel（.panel-incident-propagation），标题「事故传播」",
+        "css/results-map.css：宽屏 ≥1280px 首行 grid 为地图 + 第三列（约 34% 宽）；#timeSeriesPanel 仍 grid-column: 1 / -1 跨全宽",
+        "窄屏纵向堆叠：地图 → 事故传播 → 路段时序，无横向溢出",
+        "未选事故时显示占位「点击地图上事故图标查看传播时序」",
+        "本地 python -m http.server 启动后 index.html?simu_no=1 无控制台报错"
       ],
       "priority": 3,
       "passes": true,
@@ -51,14 +52,14 @@
     },
     {
       "id": "US-004",
-      "title": "生成 link_results_15.csv（CBD 演示）",
-      "description": "作为演示数据工程师，我希望 simu_no=15 的结果与新版 24 步基准对齐，并保持中央网格双事故与拥堵费联动的空间模式。",
+      "title": "点击事故图标联动第三列",
+      "description": "作为演示人员，我希望点击地图上的事故（禁行）图标即可在第三列选中该事故，以便无需先点路段折线。",
       "acceptanceCriteria": [
-        "gen_demo_plan.generate_result 遍历 24 步基准逐行施加影响，禁止仅复制旧单时段文件",
-        "link_results_15.csv 含 24 个 TIMEINT，行数与基准一致",
-        "link_measures simu_no=15（11086、392 禁行，1047 拥堵费）在 24 小时各时刻均有可见差异",
-        "默认 --no-merge 不修改 link_measures.csv；选点仍为中心网格逻辑",
-        "Tests pass: python scripts/gen_demo_plan.py exits 0"
+        "map-results.js 增加 selectedIncidentLinkId 与 selectIncidentForPropagation(linkId)",
+        "renderMeasureMarkers 中 is_prohibited 的 ⛔ 点击调用 selectIncidentForPropagation，仍保留 openMeasurePopup",
+        "点击 💰 不切换事故传播选中；点击路段仅更新下方 24h 图，不清除第三列选中",
+        "对比模式任一侧 ⛔ 点击均更新第三列；面板标题含 link_id 与 formatRoadName",
+        "本地 python -m http.server 启动后点击 ⛔ 与路段无控制台报错"
       ],
       "priority": 4,
       "passes": true,
@@ -66,15 +67,15 @@
     },
     {
       "id": "US-005",
-      "title": "前端按 TIMEINT 聚合着色",
-      "description": "作为交通分析师，我希望拖动时间滑块时地图展示对应小时的聚合指标，而不是全天混合值。",
+      "title": "相对时间 ±3 小时方案速度曲线",
+      "description": "作为交通分析师，我希望横轴以事故发生时刻为 0、前后各 3 小时展示仅方案的速度曲线（事故实线 + 左/上上游虚线），以便对齐 Incident Propagation 参考图。",
       "acceptanceCriteria": [
-        "js/map-results.js 保留原始行数据；aggregateResults(rows, timeint) 仅聚合匹配时段",
-        "hour 0 对应 TIMEINT 0-3600；启动时解析并排序 24 个 distinct TIMEINT",
-        "切换时刻调用 rebuildLinkMetrics + refreshMapStyles，3 秒内完成，不全量重建 Leaflet",
-        "对比视图下基准与方案使用同一 currentHour",
-        "无数据路段显示灰色，不抛异常",
-        "本地 python -m http.server 启动后 index.html?simu_no=15 无控制台报错"
+        "fetch data/incident_speed_series.csv，按 simu_no 与 findUpstreamLinks 结果取数",
+        "t0 优先 plans.csv 的 event_date+event_time；缺失回退 URL hour 或 08:00 并在副标题标注默认时刻",
+        "Chart.js 4：X 轴「相对事故发生时刻（分钟）」范围 -180..180；Y 轴 km/h；仅方案数据，不绘制 link_results_0",
+        "最多 3 系列：事故实线（红）、上游-左虚线、上游-上虚线；无邻接或无数据则省略并在副标题提示",
+        "第三列图表与下方 24h 时序独立，不随 hour 滑块重算 X 轴",
+        "本地 python -m http.server 启动后 index.html?simu_no=15 点击 ⛔ 300ms 内出图且无控制台报错"
       ],
       "priority": 5,
       "passes": true,
@@ -82,48 +83,31 @@
     },
     {
       "id": "US-006",
-      "title": "时间滑块与 URL hour",
-      "description": "作为用户，我希望用时间轴选择当前小时，进入页面时默认早高峰 08:00。",
+      "title": "事故发生后 1 小时高亮区",
+      "description": "作为交通分析师，我希望在图上标出事故发生后 1 小时的影响时段，以便直观理解作用范围。",
       "acceptanceCriteria": [
-        "index.html 含时间滑块 0–23，标签 HH:00，默认 hour=8",
-        "拖动滑块同步更新地图着色与 currentHour 状态",
-        "URL ?hour=17 时初始为 17；非法值回退 8",
-        "timeintFromHour(h) 生成 h*3600-(h+1)*3600 格式 TIMEINT",
-        "滑块具备 aria-valuemin/max/now",
-        "本地 python -m http.server 启动后拖动滑块无控制台报错"
+        "Chart.js 自定义 plugin 在 X=0 至 +60 分钟绘制半透明矩形 rgba(255,99,132,0.15)，位于曲线下方",
+        "面板脚注或图例说明 shaded 区域为事故发生后 1 小时",
+        "t0+60 超出可用数据时矩形裁剪至末端，不抛异常",
+        "本地 python -m http.server 启动后高亮区与曲线同时显示且无控制台报错"
       ],
       "priority": 6,
-      "passes": true,
+      "passes": false,
       "notes": ""
     },
     {
       "id": "US-007",
-      "title": "主图下方路段时序折线图",
-      "description": "作为交通分析师，我希望点击路段后在主图下方看到该路段 24 小时流量/速度/延误曲线，以便理解日内变化与方案影响。",
+      "title": "多事故点下拉切换",
+      "description": "作为分析师，当方案含多个事故点时，我希望在第三列用下拉切换事故，而不必每次都点地图。",
       "acceptanceCriteria": [
-        "index.html 在 mapStage 下增加 #timeSeriesPanel；未选路段时显示占位文案",
-        "点击路段或措施 Marker 触发 selectLinkForChart(linkId)，标题含 formatRoadName",
-        "Chart.js 4 CDN：流量左轴、速度右轴、延误右轴虚线；buildHourlySeries 返回 24 点 link 级序列",
-        "对比视图显示基准与方案双系列图例；滑块时刻有竖线或高亮标记",
-        "切换路段 300ms 内重绘；缓存 per-link 序列",
-        "本地 python -m http.server 启动后点击路段与滑块联动无控制台报错"
+        "当前 simu_no 有 ≥2 条 is_prohibited=1 时，#incidentPropagationPanel 标题栏显示 select",
+        "下拉每项文案为 {link_id} · {路名}，不重复 event_time",
+        "切换选项调用 selectIncidentForPropagation，曲线与上游及高亮同步更新",
+        "仅 1 个事故点时隐藏下拉",
+        "本地 python -m http.server 启动后 simu_no=15 下拉切换无控制台报错"
       ],
       "priority": 7,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-008",
-      "title": "文档与生成说明",
-      "description": "作为协作者，我希望文档说明如何再生成三份 CSV，以便替换演示数据时不踩坑。",
-      "acceptanceCriteria": [
-        "docs/DATA_CSV.md §5 增加 24 时段 TIMEINT 编码与约 9.2 万行规模说明",
-        "data/README.md 增加 python 生成命令、随机种子 20260525、备份提示",
-        "AGENTS.md 数据节注明 link_results 含 24 步时段",
-        "Tests pass: 三份生成命令在 README 中可逐条复制执行"
-      ],
-      "priority": 8,
-      "passes": true,
+      "passes": false,
       "notes": ""
     }
   ]

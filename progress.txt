@@ -3,7 +3,8 @@
 - 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
 - CSV：`data/link_results_0.csv`（24×TIMEINT 基准）、`link_results_1.csv`、`link_results_15.csv`
 - 生成：`scripts/gen_link_results_timeseries.py`、`scripts/gen_demo_plan.py`
-- 结果页：`index.html?simu_no=N&hour=H` + `js/map-results.js`；按 TIMEINT 聚合 + Chart.js 折线图
+- 结果页：`index.html?simu_no=N&hour=H` + `js/map-results.js`；按 TIMEINT 聚合 + Chart.js 折线图 + 事故传播第三列
+- 事故传播：`scripts/gen_incident_speed_series.py`、`scripts/link_topology.py`、`data/incident_speed_series.csv`
 
 ---
 
@@ -35,3 +36,16 @@
 - DATA_CSV §5.5、data/README.md 生成命令、AGENTS.md
 
 - Learnings: 折线图按 link 懒构建 hourly 序列，避免启动时 3758×24 全量聚合
+
+---
+
+## Ralph: incident-propagation-chart
+
+## 2026-05-26 — US-001～US-005 — 事故传播 MVP
+
+- scripts/gen_incident_speed_series.py + incident_speed_series.csv（5min，±180min）
+- js/link-topology.js + scripts/verify_upstream_links.py
+- index.html 第三列 #incidentPropagationPanel；map-results 点击 ⛔ 出方案速度曲线（左/上上游）
+- 质量检查：verify_upstream_links + gen_incident_speed_series 通过；npm 脚本跳过（无 package.json）
+
+- Learnings: 上游左/上邻与 Python link_topology 快照一致；仅方案曲线不叠基准
