@@ -1,3 +1,8 @@
+/**
+ * 预测结果页（index.html）
+ * 布局基准：1920×1080 视口；允许页面纵向滚动，不要求一屏展示全部内容。
+ * 详见 docs/PRD.md §9.1
+ */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
@@ -50,15 +55,14 @@ body {
 .alert-error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
 .loading { padding: 24px; text-align: center; color: #666; flex-shrink: 0; }
 
-/* —— 仪表盘：可纵向滚动；各区块固定高度，图表不被挤压 —— */
+/* 仪表盘（1920×1080 基准）：纵向可滚动；各区块固定高度，图表不被挤压 */
 .results-dashboard {
   display: flex;
   flex-direction: column;
   gap: 16px;
   padding: 12px 20px 32px;
-  max-width: 1600px;
+  width: 100%; /* 1920×1080 全宽；左右 20px 内边距；页面可纵向滚动 */
   margin: 0 auto;
-  width: 100%;
 }
 
 .panel-incident-propagation {
@@ -243,7 +247,7 @@ body {
   color: #1f2937;
 }
 
-/* 地图卡片：固定可视高度，页面可滚动 */
+/* 地图卡片：1920×1080 下 560px 高；页面可纵向滚动 */
 .panel-map {
   display: flex;
   flex-direction: column;
@@ -252,8 +256,8 @@ body {
 
 .panel-card__body--map {
   background: #e8ecf0;
-  height: 480px;
-  min-height: 480px;
+  height: 560px;
+  min-height: 560px;
   position: relative;
   flex-shrink: 0;
 }

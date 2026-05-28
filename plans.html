@@ -6,6 +6,7 @@
   <title>事件预测 - 方案管理</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
   <style>
+    /* 布局基准：1920×1080 视口；允许页面纵向滚动，不要求一屏展示全部内容。详见 docs/PRD.md §9.1 */
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
@@ -13,7 +14,8 @@
       color: #333;
       min-height: 100vh;
     }
-    .page { max-width: 1400px; margin: 0 auto; padding: 16px 24px 80px; }
+    /* 列表视图：1920×1080 全宽（左右 20px 内边距；页面可纵向滚动） */
+    .page { width: 100%; max-width: none; margin: 0 auto; padding: 16px 20px 80px; }
     .breadcrumb { font-size: 14px; color: #999; margin-bottom: 16px; }
     .breadcrumb .sep { margin: 0 8px; color: #ccc; }
     .breadcrumb .current { color: #333; font-weight: 500; }
@@ -124,10 +126,11 @@
     .toast.show { display: block; }
     #loadStatus { display: none; }
     .map-section { display: none; position: relative; }
-    body.view-create .page { max-width: none; padding: 12px 16px 16px; }
+    body.view-create .page { max-width: none; padding: 12px 20px 16px; }
     body.view-create .list-panel { display: none; }
     body.view-create .map-section { display: block; }
     body.view-create .footer-bar { display: none; }
+    /* 新建方案：1920×1080 下地图区高度（calc 预留顶栏；页面可纵向滚动） */
     .map-layout {
       display: none;
       gap: 12px;

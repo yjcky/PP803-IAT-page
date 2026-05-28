@@ -221,7 +221,7 @@ flowchart LR
 | 性能 | 右栏 DOM 更新 &lt; 50ms；不阻塞 Leaflet 点击 |
 | 安全 | 右栏文本经 `escapeHtml` 输出 |
 | 可用性 | 标签左、值右或上下结构清晰；分区标题「方案基本信息」「道路基本信息」 |
-| 兼容性 | Chrome/Edge 近期版本；`python -m http.server` 访问 |
+| 兼容性 | Chrome/Edge 近期版本；`python -m http.server` 访问；目标分辨率 **1920×1080**（允许纵向滚动，见 docs/PRD.md §9.1） |
 
 ---
 

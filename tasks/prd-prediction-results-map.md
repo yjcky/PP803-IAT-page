@@ -356,7 +356,7 @@ flowchart LR
 | 性能 | 3759 路段 + 2 份结果聚合；首屏可渐进渲染；参数切换 &lt; 2s |
 | 安全 | 纯静态页，无上传；仅 fetch 同源 CSV |
 | 可用性 | 工具栏图标带 `title`/aria；对比开关状态可见 |
-| 兼容性 | Chrome / Edge 最新；`python -m http.server` 访问，禁止 `file://` |
+| 兼容性 | Chrome / Edge 最新；`python -m http.server` 访问，禁止 `file://`；目标分辨率 **1920×1080**（允许纵向滚动，见 docs/PRD.md §9.1） |
 | 可维护性 | 配色阈值与图例共用配置；metric / viewMode 集中管理 |
 
 ---

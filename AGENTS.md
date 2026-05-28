@@ -16,6 +16,7 @@
 
 ## 前端
 
+- **目标分辨率**：**1920×1080**（设计/验收基准，见 [docs/PRD.md §9.1](docs/PRD.md)）；页面**允许纵向滚动**，不要求一屏展示全部内容
 - 方案列表：`plans.html`；预测结果：`index.html?simu_no=N&hour=H` + `js/map-results.js`（24 步时段、路段折线图、第三列事故传播图）
 - 事故传播：`data/incident_speed_series.csv`；`js/link-topology.js`；点击 ⛔ → `#incidentPropagationPanel`
 - 地图：Leaflet 1.7.1 + `js/map-overview.js`（V3 `parseWKT` 原样移植）

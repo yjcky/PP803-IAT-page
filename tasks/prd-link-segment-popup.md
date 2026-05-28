@@ -233,7 +233,7 @@ flowchart TD
 |------|------|
 | 性能 | 弹窗打开不触发全路网重绘；仅更新当前路段样式 |
 | 可用性 | 表单标签中文；保存/删除按钮颜色区分（蓝/红） |
-| 兼容性 | Chrome/Edge 最新版；Leaflet 1.7.1 |
+| 兼容性 | Chrome/Edge 最新版；Leaflet 1.7.1；目标分辨率 **1920×1080**（允许纵向滚动，见 docs/PRD.md §9.1） |
 | 可维护性 | 弹窗 HTML/CSS 可集中在 `plans.html` 或拆 `js/link-popup.js` |
 
 ---
