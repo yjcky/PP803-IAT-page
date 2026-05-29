@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>事件预测 - 方案管理</title>
+  <title>Interactive Traffic Assessment Tool</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
   <style>
     /* 布局基准：1920×1080 视口；允许页面纵向滚动，不要求一屏展示全部内容。详见 docs/PRD.md §9.1 */
@@ -16,33 +16,113 @@
     }
     /* 列表视图：1920×1080 全宽（左右 20px 内边距；页面可纵向滚动） */
     .page { width: 100%; max-width: none; margin: 0 auto; padding: 16px 20px 80px; }
-    .breadcrumb { font-size: 14px; color: #999; margin-bottom: 16px; }
+    .breadcrumb { font-size: 22px; font-weight: 600; color: #333; margin-bottom: 20px; }
     .breadcrumb .sep { margin: 0 8px; color: #ccc; }
-    .breadcrumb .current { color: #333; font-weight: 500; }
+    .breadcrumb .current { color: #333; font-weight: 600; }
     .section-title { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
-    .new-plan-card {
-      width: 120px; height: 100px; border-radius: 4px; cursor: pointer;
+    .quick-start-section { margin-bottom: 24px; }
+    .quick-start-cards {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .quick-start-card {
+      flex: 1;
+      min-width: 200px;
+      max-width: 360px;
+      height: 100px;
+      border-radius: 8px;
+      border: 1px solid #e8e8e8;
+      background: #fff;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px;
+      transition: box-shadow 0.2s, border-color 0.2s;
+      font-family: inherit;
+    }
+    .quick-start-card:hover {
+      border-color: #1890ff;
+      box-shadow: 0 4px 12px rgba(24, 144, 255, 0.15);
+    }
+    .quick-start-card--new {
       background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      display: flex; align-items: center; justify-content: center;
-      margin-bottom: 20px; position: relative; overflow: hidden;
+      border: none;
+      color: #fff;
+      position: relative;
+      overflow: hidden;
     }
-    .new-plan-card::before {
-      content: ""; position: absolute; inset: 0;
+    .quick-start-card--new::before {
+      content: "";
+      position: absolute;
+      inset: 0;
       background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 60'%3E%3Cpath d='M10 50 L50 20 L90 50' stroke='rgba(255,255,255,0.3)' fill='none' stroke-width='2'/%3E%3C/svg%3E") center/cover;
+      pointer-events: none;
     }
-    .new-plan-card .plus {
-      font-size: 36px; color: #fff; font-weight: 300; z-index: 1;
-      text-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    .quick-start-card--new:hover {
+      box-shadow: 0 4px 16px rgba(102, 126, 234, 0.45);
     }
-    .tabs { display: flex; gap: 24px; border-bottom: 1px solid #e8e8e8; margin-bottom: 0; }
+    .quick-start-card__icon {
+      font-size: 28px;
+      line-height: 1;
+      z-index: 1;
+    }
+    .quick-start-card__label {
+      font-size: 14px;
+      font-weight: 500;
+      z-index: 1;
+    }
+    .quick-start-card--eval .quick-start-card__icon {
+      font-size: 32px;
+    }
+    .tabs-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 0;
+      flex-wrap: wrap;
+    }
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid #e8e8e8; margin-bottom: 0; flex: 1; min-width: 0; }
     .tab {
       padding: 12px 0; font-size: 14px; cursor: pointer; color: #666;
       border-bottom: 2px solid transparent; margin-bottom: -1px;
     }
     .tab.active { color: #1890ff; border-bottom-color: #1890ff; font-weight: 500; }
+    .search-box {
+      position: relative;
+      flex-shrink: 0;
+      width: 320px;
+      max-width: 100%;
+    }
+    .search-box input {
+      width: 100%;
+      padding: 8px 36px 8px 12px;
+      border: 1px solid #d9d9d9;
+      border-radius: 4px;
+      font-size: 13px;
+    }
+    .search-box input:focus {
+      border-color: #1890ff;
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.2);
+    }
+    .search-box::after {
+      content: "🔍";
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 14px;
+      pointer-events: none;
+      opacity: 0.55;
+    }
     .table-wrap {
       background: #fff; border: 1px solid #e8e8e8; border-top: none;
-      max-height: calc(100vh - 320px); overflow: auto;
+      max-height: calc(100vh - 400px); overflow: auto;
     }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 12px 8px; text-align: left; border-bottom: 1px solid #f0f0f0; }
@@ -337,14 +417,33 @@
     <nav class="breadcrumb" id="breadcrumb"></nav>
 
     <div class="list-panel" id="listPanel">
-    <h2 class="section-title">新建方案</h2>
-    <div class="new-plan-card" id="btnNewPlan" title="新建方案">
-      <span class="plus">+</span>
+    <div class="quick-start-section">
+      <h2 class="section-title">现在开始</h2>
+      <div class="quick-start-cards">
+        <button type="button" class="quick-start-card quick-start-card--new" id="btnNewPlan" title="新建项目方案">
+          <span class="quick-start-card__icon" aria-hidden="true">📄+</span>
+          <span class="quick-start-card__label">新建项目方案</span>
+        </button>
+        <button type="button" class="quick-start-card quick-start-card--eval" id="btnEvaluationSystem" title="评价体系">
+          <span class="quick-start-card__icon" aria-hidden="true">🎯</span>
+          <span class="quick-start-card__label">评价体系</span>
+        </button>
+        <button type="button" class="quick-start-card quick-start-card--dashboard" id="btnTestDashboard" title="测试看板">
+          <span class="quick-start-card__icon" aria-hidden="true">📊</span>
+          <span class="quick-start-card__label">测试看板</span>
+        </button>
+      </div>
     </div>
 
-    <div class="tabs">
-      <div class="tab active" data-tab="latest">最新方案</div>
-      <div class="tab" data-tab="all">方案列表</div>
+    <div class="tabs-toolbar">
+      <div class="tabs">
+        <div class="tab active" data-tab="latest">最新方案</div>
+        <div class="tab" data-tab="all">全部方案</div>
+        <div class="tab" data-tab="lane_control">车道管控</div>
+      </div>
+      <div class="search-box">
+        <input type="search" id="planSearchInput" placeholder="请输入序号/方案名称/创建人搜索" autocomplete="off" />
+      </div>
     </div>
 
     <div id="alertBox"></div>
@@ -370,7 +469,7 @@
         <tbody id="tableBody"></tbody>
       </table>
       <div id="emptyState" class="empty-state" style="display:none">
-        暂无方案，点击上方「+」新建事件方案
+        暂无方案，点击上方「新建项目方案」创建
       </div>
     </div>
     </div>
@@ -467,7 +566,7 @@
       MEASURES_DEMO_PATH: "demo/data/link_measures.csv",
       STORAGE_KEY: "pp803-plans-v1",
       LATEST_LIMIT: 10,
-      breadcrumbTitle: "事件预测",
+      breadcrumbTitle: "Interactive Traffic Assessment Tool",
       defaultBasePlan: "Singapore-3M-Baseline",
       defaultCreator: "超级管理员",
       showcaseSimuNo: 15,
@@ -514,6 +613,8 @@
     /** 路段措施明细，通过 simu_no 关联方案 */
     let allLinkMeasures = [];
     let activeTab = "latest";
+    let searchQuery = "";
+    let searchDebounceTimer = null;
     let selectedPlanId = null;
     let mapInitialized = false;
     /** 路网页上正在编辑路段措施的方案编号（simu_no） */
@@ -1560,12 +1661,52 @@
       return changed;
     }
 
-    function getDisplayPlans() {
+    function planHasLaneControl(simuNo) {
+      return allLinkMeasures.some((m) => {
+        if (Number(m.simu_no) !== Number(simuNo)) return false;
+        const prohibited = m.is_prohibited === 1 || m.is_prohibited === "1" || m.is_prohibited === true;
+        const lanes = String(m.prohibited_lanes || "").trim();
+        return prohibited || lanes.length > 0;
+      });
+    }
+
+    function getTabFilteredPlans() {
       const sorted = [...allPlans].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
       if (activeTab === "latest") {
         return sorted.slice(0, CONFIG.LATEST_LIMIT);
       }
+      if (activeTab === "lane_control") {
+        return sorted.filter((p) => planHasLaneControl(p.simu_no));
+      }
       return sorted;
+    }
+
+    function matchesSearch(plan, displayIndex, query) {
+      const q = query.trim().toLowerCase();
+      if (!q) return true;
+      if (String(displayIndex) === q || String(plan.simu_no) === q) return true;
+      if ((plan.name || "").toLowerCase().includes(q)) return true;
+      if ((plan.creator || "").toLowerCase().includes(q)) return true;
+      return false;
+    }
+
+    function getEmptyStateMessage() {
+      const q = searchQuery.trim();
+      if (q) return "未找到匹配方案";
+      if (activeTab === "lane_control") return "暂无含车道禁行措施的方案";
+      if (allPlans.length === 0) return "暂无方案，点击上方「新建项目方案」创建";
+      return "暂无方案";
+    }
+
+    function getDisplayPlans() {
+      const tabPlans = getTabFilteredPlans();
+      const q = searchQuery.trim();
+      if (!q) return tabPlans;
+      const result = [];
+      tabPlans.forEach((p, i) => {
+        if (matchesSearch(p, i + 1, q)) result.push(p);
+      });
+      return result;
     }
 
     function getSelectedPlan() {
@@ -1614,6 +1755,7 @@
 
       if (plans.length === 0) {
         tbody.innerHTML = "";
+        empty.textContent = getEmptyStateMessage();
         empty.style.display = "block";
         return;
       }
@@ -1676,6 +1818,24 @@
       });
     }
 
+    function initSearch() {
+      const input = document.getElementById("planSearchInput");
+      input.addEventListener("input", () => {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(() => {
+          searchQuery = input.value;
+          renderTable();
+        }, 150);
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          input.value = "";
+          searchQuery = "";
+          renderTable();
+        }
+      });
+    }
+
     async function init() {
       renderBreadcrumb();
 
@@ -1700,6 +1860,7 @@
         document.getElementById("loadStatus").style.display = "none";
         document.getElementById("alertBox").innerHTML = "";
         initTabs();
+        initSearch();
         renderTable();
       } catch (e) {
         document.getElementById("loadStatus").style.display = "none";
@@ -1711,6 +1872,12 @@
       document.getElementById("btnDelete").addEventListener("click", () => deletePlan(getSelectedPlan()));
       document.getElementById("btnExport").addEventListener("click", exportPlansCsv);
       document.getElementById("btnNewPlan").addEventListener("click", () => enterCreateMode());
+      document.getElementById("btnEvaluationSystem").addEventListener("click", () => {
+        showToast("功能开发中，敬请期待");
+      });
+      document.getElementById("btnTestDashboard").addEventListener("click", () => {
+        showToast("功能开发中，敬请期待");
+      });
       document.getElementById("btnBackToList").addEventListener("click", cancelCreateFlow);
       document.getElementById("btnPredictTest").addEventListener("click", runPredictionTest);
       document.getElementById("btnModalCancel").addEventListener("click", cancelCreateFlow);

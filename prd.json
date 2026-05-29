@@ -1,20 +1,17 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/incident-propagation-chart",
-  "description": "预测结果页第三列事故传播速度时序图：±3h 方案曲线、左/上上游、点击 ⛔ 触发",
+  "branchName": "ralph/plans-list-iteration-v1",
+  "description": "方案列表页 Page 1 第一次迭代：英文标题、三快捷入口、Tab 筛选与搜索",
   "userStories": [
     {
       "id": "US-001",
-      "title": "分钟级事故传播演示数据",
-      "description": "作为演示数据工程师，我希望生成以事故时刻为中心的 5 分钟步长速度序列，以便第三列能绘制平滑的 ±180 分钟曲线。",
+      "title": "页面标题仅显示 Interactive Traffic Assessment Tool",
+      "description": "作为演示观众，我希望在 Page 1 看到英文产品名，以便与对外品牌一致。",
       "acceptanceCriteria": [
-        "新增 scripts/gen_incident_speed_series.py，读取 plans.csv、link_measures.csv、base_link_info.csv、link_results_{N}.csv",
-        "输出 data/incident_speed_series.csv，列含 simu_no、link_id、role（incident/upstream_left/upstream_top）、offset_min、speed_kmh",
-        "对含 is_prohibited=1 的方案（至少 simu_no=1、15）输出 offset_min -180..180 步长 5 分钟（73 点/系列）",
-        "事故 link 在 t=0 附近 speed 低于前后常态；上游系列整体偏低或滞后 5–15 分钟",
-        "单方案相关行总量 fetch 体积 < 200KB",
-        "docs/DATA_CSV.md 增加 incident_speed_series.csv 说明",
-        "Tests pass: python scripts/gen_incident_speed_series.py exits 0"
+        "plans.html 中 CONFIG.breadcrumbTitle 与 <title> 均设为 Interactive Traffic Assessment Tool",
+        "renderBreadcrumb() 仅渲染上述单行标题，无 > 分隔符、无中文「事件预测」或其他副标题",
+        "body.view-create 新建方案视图下顶栏标题区仍仅显示 Interactive Traffic Assessment Tool",
+        "本地 python -m http.server 启动后打开 plans.html 无控制台报错"
       ],
       "priority": 1,
       "passes": true,
@@ -22,14 +19,14 @@
     },
     {
       "id": "US-002",
-      "title": "上游路段左邻上邻识别",
-      "description": "作为数据工程师，我希望系统自动识别事故路段左侧与上方的相邻 link，以便无需在 link_measures 中手工配置上游。",
+      "title": "「现在开始」三功能块布局",
+      "description": "作为分析师，我希望在列表页顶部看到三个并列入口，以便区分「新建方案」与未来「评价 / 看板」能力。",
       "acceptanceCriteria": [
-        "新增 js/link-topology.js（或 map-results.js 内模块）实现 findUpstreamLinks(incidentLinkId, baseLinks) 返回 { leftLinkId, topLinkId }",
-        "左邻：拓扑相邻且几何中心 X 小于事故段中心的最近 link；上邻：拓扑相邻且中心 Y 小于事故段中心的最近 link（L.CRS.Simple）",
-        "共享 from_node/to_node 视为相邻；左与上为同一 link_id 时仅返回一侧",
-        "map-results.js 在路网加载后构建端点索引，bootstrap 时挂接 findUpstreamLinks",
-        "Tests pass: python scripts/verify_upstream_links.py exits 0（覆盖 simu_no=1 link_id=1 与 simu_no=15 事故点快照）"
+        "替换原「新建方案」单卡片为「现在开始」区块，含三个横排卡片：新建项目方案、评价体系、测试看板",
+        "1920×1080 视口下三卡片横向排列、间距合理，不挤压下方 Tab 与表格",
+        "点击「新建项目方案」行为与改版前点击 + 新建方案完全一致（弹窗或进入 view-create）",
+        "#btnNewPlan 事件绑定保持不变或等价迁移至新卡片",
+        "本地 python -m http.server 启动后 plans.html 列表视图无控制台报错"
       ],
       "priority": 2,
       "passes": true,
@@ -37,14 +34,13 @@
     },
     {
       "id": "US-003",
-      "title": "三列布局与事故传播面板",
-      "description": "作为交通分析师，我希望在预测结果页右侧看到独立的「事故传播」图区域，以便与下方「路段 24 小时时序」区分。",
+      "title": "评价体系与测试看板占位",
+      "description": "作为产品负责人，我希望预留两个入口但不实现业务，以便后续迭代接入而不改布局。",
       "acceptanceCriteria": [
-        "index.html 增加 #incidentPropagationPanel（.panel-incident-propagation），标题「事故传播」",
-        "css/results-map.css：宽屏 ≥1280px 首行 grid 为地图 + 第三列（约 34% 宽）；#timeSeriesPanel 仍 grid-column: 1 / -1 跨全宽",
-        "窄屏纵向堆叠：地图 → 事故传播 → 路段时序，无横向溢出",
-        "未选事故时显示占位「点击地图上事故图标查看传播时序」",
-        "本地 python -m http.server 启动后 index.html?simu_no=1 无控制台报错"
+        "点击「评价体系」或「测试看板」显示 Toast「功能开发中，敬请期待」，不跳转、不进入新建流程",
+        "占位卡片 cursor:pointer，悬停有轻微边框或阴影反馈，不使用 disabled 灰化",
+        "调用现有 showToast()，不新增 HTML 页面或路由",
+        "本地 python -m http.server 启动后点击两占位卡片无控制台报错"
       ],
       "priority": 3,
       "passes": true,
@@ -52,14 +48,15 @@
     },
     {
       "id": "US-004",
-      "title": "点击事故图标联动第三列",
-      "description": "作为演示人员，我希望点击地图上的事故（禁行）图标即可在第三列选中该事故，以便无需先点路段折线。",
+      "title": "Tab 调整为最新 / 全部 / 车道管控",
+      "description": "作为分析师，我希望按不同维度浏览方案，尤其是单独查看含车道禁行措施的方案。",
       "acceptanceCriteria": [
-        "map-results.js 增加 selectedIncidentLinkId 与 selectIncidentForPropagation(linkId)",
-        "renderMeasureMarkers 中 is_prohibited 的 ⛔ 点击调用 selectIncidentForPropagation，仍保留 openMeasurePopup",
-        "点击 💰 不切换事故传播选中；点击路段仅更新下方 24h 图，不清除第三列选中",
-        "对比模式任一侧 ⛔ 点击均更新第三列；面板标题含 link_id 与 formatRoadName",
-        "本地 python -m http.server 启动后点击 ⛔ 与路段无控制台报错"
+        "Tab 显示「最新方案」「全部方案」「车道管控」，data-tab 为 latest | all | lane_control，默认 latest",
+        "最新方案：updated_at 降序最多 10 条（CONFIG.LATEST_LIMIT=10）",
+        "全部方案：展示 allPlans 全部记录，按 updated_at 降序",
+        "实现 planHasLaneControl(simuNo)：link_measures 中 is_prohibited 为真或 prohibited_lanes 非空；仅拥堵费无禁行的方案不出现",
+        "车道管控 Tab 仅展示满足上述规则的计划，按 updated_at 降序",
+        "本地 python -m http.server 启动后切换三个 Tab 无控制台报错"
       ],
       "priority": 4,
       "passes": true,
@@ -67,15 +64,15 @@
     },
     {
       "id": "US-005",
-      "title": "相对时间 ±3 小时方案速度曲线",
-      "description": "作为交通分析师，我希望横轴以事故发生时刻为 0、前后各 3 小时展示仅方案的速度曲线（事故实线 + 左/上上游虚线），以便对齐 Incident Propagation 参考图。",
+      "title": "搜索框（序号 / 方案名称 / 创建人）",
+      "description": "作为管理员，我希望用单一搜索框快速定位方案，以便在方案较多时提高效率。",
       "acceptanceCriteria": [
-        "fetch data/incident_speed_series.csv，按 simu_no 与 findUpstreamLinks 结果取数",
-        "t0 优先 plans.csv 的 event_date+event_time；缺失回退 URL hour 或 08:00 并在副标题标注默认时刻",
-        "Chart.js 4：X 轴「相对事故发生时刻（分钟）」范围 -180..180；Y 轴 km/h；仅方案数据，不绘制 link_results_0",
-        "最多 3 系列：事故实线（红）、上游-左虚线、上游-上虚线；无邻接或无数据则省略并在副标题提示",
-        "第三列图表与下方 24h 时序独立，不随 hour 滑块重算 X 轴",
-        "本地 python -m http.server 启动后 index.html?simu_no=15 点击 ⛔ 300ms 内出图且无控制台报错"
+        "Tab 行右侧增加搜索框，placeholder「请输入序号/方案名称/创建人搜索」",
+        "新增 searchQuery 状态；input 事件 + 约 150ms debounce；先 Tab 筛选再搜索过滤（OR：序号精确、simu_no 精确、name/creator 子串，不区分大小写）",
+        "切换 Tab 时保留搜索关键词并重新过滤",
+        "无匹配时显示「未找到匹配方案」，与「暂无方案」区分",
+        "Tab 行 flex 布局：左侧 Tabs、右侧搜索框（含放大镜图标）",
+        "本地 python -m http.server 启动后输入搜索与切换 Tab 无控制台报错"
       ],
       "priority": 5,
       "passes": true,
@@ -83,30 +80,16 @@
     },
     {
       "id": "US-006",
-      "title": "事故发生后 1 小时高亮区",
-      "description": "作为交通分析师，我希望在图上标出事故发生后 1 小时的影响时段，以便直观理解作用范围。",
+      "title": "空态与回归测试",
+      "description": "作为测试人员，我希望各筛选组合有空态提示，且原有打开/删除能力不退化。",
       "acceptanceCriteria": [
-        "Chart.js 自定义 plugin 在 X=0 至 +60 分钟绘制半透明矩形 rgba(255,99,132,0.15)，位于曲线下方",
-        "面板脚注或图例说明 shaded 区域为事故发生后 1 小时",
-        "t0+60 超出可用数据时矩形裁剪至末端，不抛异常",
-        "本地 python -m http.server 启动后高亮区与曲线同时显示且无控制台报错"
+        "车道管控 Tab 无禁行方案时显示车道管控相关空态文案",
+        "搜索无结果、全部无数据等场景 #emptyState 文案按 activeTab 与 searchQuery 动态生成",
+        "底栏打开、行内查看/删除、导出 CSV、localStorage 读写行为与迭代前一致",
+        "status=tested 方案点击打开仍跳转 index.html?simu_no={n}",
+        "本地 python -m http.server 启动后 plans.html 完整回归无控制台报错"
       ],
       "priority": 6,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-007",
-      "title": "多事故点下拉切换",
-      "description": "作为分析师，当方案含多个事故点时，我希望在第三列用下拉切换事故，而不必每次都点地图。",
-      "acceptanceCriteria": [
-        "当前 simu_no 有 ≥2 条 is_prohibited=1 时，#incidentPropagationPanel 标题栏显示 select",
-        "下拉每项文案为 {link_id} · {路名}，不重复 event_time",
-        "切换选项调用 selectIncidentForPropagation，曲线与上游及高亮同步更新",
-        "仅 1 个事故点时隐藏下拉",
-        "本地 python -m http.server 启动后 simu_no=15 下拉切换无控制台报错"
-      ],
-      "priority": 7,
       "passes": true,
       "notes": ""
     }

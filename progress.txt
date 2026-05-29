@@ -54,3 +54,16 @@
 
 - Chart.js incidentImpactShadePlugin：X=0～+60min 浅红矩形（按数据末端裁剪）
 - #incidentSelect：≥2 事故且已出图时显示，文案 link_id · 路名
+
+---
+
+## Ralph: plans-list-iteration-v1
+
+## 2026-05-29 — US-001～US-006 — 方案列表页第一次迭代
+
+- plans.html：标题 Interactive Traffic Assessment Tool；「现在开始」三卡片（新建/评价/看板占位）
+- Tab 最新方案(10) / 全部方案 / 车道管控（planHasLaneControl）；搜索框序号/名称/创建人
+- getEmptyStateMessage 区分无数据、无匹配、无车道管控方案
+- 质量检查：python -m http.server + 结构校验通过；npm 脚本跳过（无 package.json）
+
+- Learnings: 车道管控按 link_measures.is_prohibited 或 prohibited_lanes 判定；搜索先 Tab 后 OR 过滤，切换 Tab 保留关键词
