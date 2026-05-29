@@ -224,17 +224,21 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | `updated_at` | 字符串 | 是 | 更新时间，`YYYY-MM-DD HH:mm` |
 | `simu_no` | 整数 | 是 | **关联键**：对应 `link_measures.simu_no`、`scenarios.SIMU_NO` |
 | `result_file` | 字符串 | 是 | 冗余存储结果文件名，便于列表页校验 |
-| `weather` | 字符串 | 否 | 天气（网页新建时填写，默认晴天） |
+| `test_type` | 枚举 | 否 | `lane_control`（车道管控）/ `toll_assessment`（收费评估）；缺省时由 `plan_type` 推断 |
+| `day_type` | 枚举 | 否 | `weekday`（工作日）/ `weekend`（周末）；缺省时由 `event_date` 推导 |
+| `weather_source` | 枚举 | 否 | `default`（默认天气）/ `csv`（上传 CSV）；缺省 `default` |
+| `weather_file` | 字符串 | 否 | 上传的天气 CSV 文件名；`weather_source=csv` 时有值 |
+| `weather` | 字符串 | 否 | 兼容字段：`default` 或 `csv` |
 | `event_date` | 字符串 | 否 | 事件日期 `YYYY-MM-DD` |
-| `event_time` | 字符串 | 否 | 事件时间 `HH:mm` |
+| `event_time` | 字符串 | 否 | 事件时间 `HH:mm`（本迭代新建方案留空） |
 
-**同步到仓库**：导出时仅写入上表字段；旧版 `plans.csv` 若含 `link_id`、`link_measures_json` 等列，导入时仍会迁移到 `link_measures.csv` 逻辑（内存合并）。
+**同步到仓库**：导出时写入上表字段；旧版 `plans.csv` 若缺 `test_type`、`day_type`、`weather_source` 等列，导入时自动补全（`test_type` 默认 `lane_control`，`weather_source` 默认 `default`，`day_type` 由日期推导）。旧版若含 `link_id`、`link_measures_json` 等列，导入时仍会迁移到 `link_measures.csv` 逻辑（内存合并）。
 
 ### 6.2 样例
 
 ```csv
-plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file,weather,event_date,event_time
-P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv,晴天,2024-06-01,09:30
+plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file,test_type,day_type,weather_source,weather_file,weather,event_date,event_time
+P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv,lane_control,weekday,default,,default,2024-06-01,
 ```
 
 ### 6.3 界面映射
@@ -242,19 +246,34 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 | plans.csv | 界面列 |
 |-----------|--------|
 | `name` | 方案名称 |
-| `plan_type` | 方案类型（需中文映射） |
+| `test_type` | 方案类型（车道管控 / 收费评估） |
+| `weather_source` + `weather_file` | 天气（默认 / 自定义或文件名缩写） |
 | `base_plan_name` | 基础方案 |
 | `test_year` | 测试年份 |
 | `status` | 方案状态 Tag |
 | `creator` | 创建人 |
 | `updated_at` | 更新时间 |
 
-**plan_type 中文映射**
+**test_type 中文映射**
+
+| 值 | 展示 |
+|----|------|
+| `lane_control` | 车道管控 |
+| `toll_assessment` | 收费评估 |
+
+**plan_type 中文映射**（内部存储，列表优先展示 `test_type`）
 
 | 值 | 展示 |
 |----|------|
 | `event_impact` | 事件影响 |
 | `congestion_pricing` | 拥堵费仿真 |
+
+**day_type 中文映射**（信息面板「日型」）
+
+| 值 | 展示 |
+|----|------|
+| `weekday` | 工作日 |
+| `weekend` | 周末 |
 
 **status 中文映射**
 

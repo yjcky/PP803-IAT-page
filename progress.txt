@@ -67,3 +67,18 @@
 - 质量检查：python -m http.server + 结构校验通过；npm 脚本跳过（无 package.json）
 
 - Learnings: 车道管控按 link_measures.is_prohibited 或 prohibited_lanes 判定；搜索先 Tab 后 OR 过滤，切换 Tab 保留关键词
+
+---
+
+## Ralph: new-plan-modal-v2
+
+## 2026-05-29 — US-001～US-008 — 新建方案弹窗改造
+
+- plans.html：测试类型下拉（lane_control/toll_assessment）；移除时间字段；deriveDayType 工作日/周末
+- 天气：默认/上传 CSV 单选；weather_source、weather_file 导出；localStorage pp803-weather-files-v1
+- 未创建方案禁止路段编辑；buildLinkPopupHtml 按 test_type 分流禁行/收费字段
+- 列表 formatTestTypeLabel/formatWeatherColumn；信息面板日型与天气来源
+- docs/DATA_CSV.md §6 新字段说明
+- 质量检查：npm 脚本跳过（无 package.json）；python -m http.server 8765 页面可访问
+
+- Learnings: getEditingTestType 从 mapEditingSimuNo 或弹窗表单读取；旧 CSV 缺列由 normalizePlan/inferTestType 补全

@@ -1,97 +1,124 @@
-{
-  "project": "PP803-IAT-page",
-  "branchName": "ralph/plans-list-iteration-v1",
-  "description": "方案列表页 Page 1 第一次迭代：英文标题、三快捷入口、Tab 筛选与搜索",
-  "userStories": [
-    {
-      "id": "US-001",
-      "title": "页面标题仅显示 Interactive Traffic Assessment Tool",
-      "description": "作为演示观众，我希望在 Page 1 看到英文产品名，以便与对外品牌一致。",
-      "acceptanceCriteria": [
-        "plans.html 中 CONFIG.breadcrumbTitle 与 <title> 均设为 Interactive Traffic Assessment Tool",
-        "renderBreadcrumb() 仅渲染上述单行标题，无 > 分隔符、无中文「事件预测」或其他副标题",
-        "body.view-create 新建方案视图下顶栏标题区仍仅显示 Interactive Traffic Assessment Tool",
-        "本地 python -m http.server 启动后打开 plans.html 无控制台报错"
-      ],
-      "priority": 1,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-002",
-      "title": "「现在开始」三功能块布局",
-      "description": "作为分析师，我希望在列表页顶部看到三个并列入口，以便区分「新建方案」与未来「评价 / 看板」能力。",
-      "acceptanceCriteria": [
-        "替换原「新建方案」单卡片为「现在开始」区块，含三个横排卡片：新建项目方案、评价体系、测试看板",
-        "1920×1080 视口下三卡片横向排列、间距合理，不挤压下方 Tab 与表格",
-        "点击「新建项目方案」行为与改版前点击 + 新建方案完全一致（弹窗或进入 view-create）",
-        "#btnNewPlan 事件绑定保持不变或等价迁移至新卡片",
-        "本地 python -m http.server 启动后 plans.html 列表视图无控制台报错"
-      ],
-      "priority": 2,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-003",
-      "title": "评价体系与测试看板占位",
-      "description": "作为产品负责人，我希望预留两个入口但不实现业务，以便后续迭代接入而不改布局。",
-      "acceptanceCriteria": [
-        "点击「评价体系」或「测试看板」显示 Toast「功能开发中，敬请期待」，不跳转、不进入新建流程",
-        "占位卡片 cursor:pointer，悬停有轻微边框或阴影反馈，不使用 disabled 灰化",
-        "调用现有 showToast()，不新增 HTML 页面或路由",
-        "本地 python -m http.server 启动后点击两占位卡片无控制台报错"
-      ],
-      "priority": 3,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-004",
-      "title": "Tab 调整为最新 / 全部 / 车道管控",
-      "description": "作为分析师，我希望按不同维度浏览方案，尤其是单独查看含车道禁行措施的方案。",
-      "acceptanceCriteria": [
-        "Tab 显示「最新方案」「全部方案」「车道管控」，data-tab 为 latest | all | lane_control，默认 latest",
-        "最新方案：updated_at 降序最多 10 条（CONFIG.LATEST_LIMIT=10）",
-        "全部方案：展示 allPlans 全部记录，按 updated_at 降序",
-        "实现 planHasLaneControl(simuNo)：link_measures 中 is_prohibited 为真或 prohibited_lanes 非空；仅拥堵费无禁行的方案不出现",
-        "车道管控 Tab 仅展示满足上述规则的计划，按 updated_at 降序",
-        "本地 python -m http.server 启动后切换三个 Tab 无控制台报错"
-      ],
-      "priority": 4,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-005",
-      "title": "搜索框（序号 / 方案名称 / 创建人）",
-      "description": "作为管理员，我希望用单一搜索框快速定位方案，以便在方案较多时提高效率。",
-      "acceptanceCriteria": [
-        "Tab 行右侧增加搜索框，placeholder「请输入序号/方案名称/创建人搜索」",
-        "新增 searchQuery 状态；input 事件 + 约 150ms debounce；先 Tab 筛选再搜索过滤（OR：序号精确、simu_no 精确、name/creator 子串，不区分大小写）",
-        "切换 Tab 时保留搜索关键词并重新过滤",
-        "无匹配时显示「未找到匹配方案」，与「暂无方案」区分",
-        "Tab 行 flex 布局：左侧 Tabs、右侧搜索框（含放大镜图标）",
-        "本地 python -m http.server 启动后输入搜索与切换 Tab 无控制台报错"
-      ],
-      "priority": 5,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "US-006",
-      "title": "空态与回归测试",
-      "description": "作为测试人员，我希望各筛选组合有空态提示，且原有打开/删除能力不退化。",
-      "acceptanceCriteria": [
-        "车道管控 Tab 无禁行方案时显示车道管控相关空态文案",
-        "搜索无结果、全部无数据等场景 #emptyState 文案按 activeTab 与 searchQuery 动态生成",
-        "底栏打开、行内查看/删除、导出 CSV、localStorage 读写行为与迭代前一致",
-        "status=tested 方案点击打开仍跳转 index.html?simu_no={n}",
-        "本地 python -m http.server 启动后 plans.html 完整回归无控制台报错"
-      ],
-      "priority": 6,
-      "passes": true,
-      "notes": ""
-    }
-  ]
-}
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/new-plan-modal-v2",
+  "description": "新建方案弹窗改造：测试类型分流、日期工作日/周末、天气上传、路段编辑互斥",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "弹窗新增测试类型并必填",
+      "description": "作为分析师，我希望在创建方案时选择「车道管控」或「收费评估」，以便后续路段编辑不会混用两种措施。",
+      "acceptanceCriteria": [
+        "#modalNew 首项为「测试类型」下拉：车道管控(lane_control)、收费评估(toll_assessment)，必填",
+        "未选测试类型时点击「创建」阻止提交并提示",
+        "创建成功后 plan.test_type 正确；plan_type 映射 lane_control→event_impact、toll_assessment→congestion_pricing",
+        "弹窗标题保持「新建事件方案」",
+        "本地 python -m http.server 启动后 plans.html 无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "inputTestType 首项；createPlanFromForm 校验并映射 plan_type"
+    },
+    {
+      "id": "US-002",
+      "title": "移除弹窗时间字段",
+      "description": "作为分析师，我希望新建弹窗不再填写时间，本迭代也不在数据中写入时段。",
+      "acceptanceCriteria": [
+        "移除 #inputEventTime 及弹窗「时间」表单项",
+        "仅填名称、日期、测试类型可成功创建，不要求 event_time",
+        "新建方案 plan.event_time 为空；路段弹窗无时段输入；不新增 link_measures.measure_time",
+        "formatUpdatedAt 无时间时使用统一占位（如 00:00）",
+        "本地 python -m http.server 启动后创建方案流程无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": "移除时间输入；event_time 留空；formatUpdatedAt 默认 00:00"
+    },
+    {
+      "id": "US-003",
+      "title": "日期推导工作日/周末",
+      "description": "作为数据工程师，我希望方案日期自动标识工作日或周末，以便仿真数据按日型选取。",
+      "acceptanceCriteria": [
+        "实现 deriveDayType：周一至五→weekday，周六日→weekend",
+        "2026-05-27 创建方案 day_type=weekday；周六日创建为 weekend",
+        "导出 plans.csv 含 day_type 列；旧 CSV 无该列时由 event_date 回算或默认 weekday",
+        "本地 python -m http.server 启动后导出 CSV 无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": "deriveDayType + dayTypeHint + normalizePlan 回算"
+    },
+    {
+      "id": "US-004",
+      "title": "天气默认或上传任意 CSV",
+      "description": "作为分析师，我希望使用系统默认天气或上传任意 .csv 文件，而不是从固定下拉中选择。",
+      "acceptanceCriteria": [
+        "取消天气下拉；提供「默认天气数据」与上传 .csv 二选一 UI",
+        "接受任意 .csv 扩展名文件，仅保存文件名到 weather_file，不校验列格式",
+        "weather_source 为 default 或 csv；切回默认时清除上传引用",
+        "导出 plans.csv 含 weather_source 与 weather_file（如有）",
+        "本地 python -m http.server 启动后上传与切换天气模式无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": "weatherSource 单选 + weatherFileInput；localStorage pp803-weather-files-v1"
+    },
+    {
+      "id": "US-005",
+      "title": "未创建方案时禁止编辑路段",
+      "description": "作为分析师，我希望必须先创建方案才能配置路段，避免未落库数据丢失或类型不明。",
+      "acceptanceCriteria": [
+        "mapEditingSimuNo 为 null 时点击路段不打开措施弹窗，Toast「请先创建方案后再配置路段措施」",
+        "创建后 mapEditingSimuNo 有值时可正常打开路段弹窗",
+        "创建前不向 pendingLinkMeasures 写入",
+        "本地 python -m http.server 启动后新建流程无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": "openLinkMeasurePopup 拦截；upsertMeasure 需 simu_no"
+    },
+    {
+      "id": "US-006",
+      "title": "路段弹窗按测试类型仅展示一种措施",
+      "description": "作为分析师，我希望路段编辑界面只出现与方案测试类型一致的字段，以免误配另一种措施。",
+      "acceptanceCriteria": [
+        "test_type=lane_control 时路段弹窗仅禁行相关字段，无拥堵费与时段输入",
+        "test_type=toll_assessment 时路段弹窗仅收费相关字段，无禁行与时段输入",
+        "保存车道管控时 has_congestion_fee=0；保存收费评估时 is_prohibited=0 且 prohibited_lanes 为空",
+        "buildLinkPopupHtml 按 test_type 生成 HTML；从 mapEditingSimuNo 对应方案读取 test_type",
+        "本地 python -m http.server 启动后路段保存无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "buildLinkPopupHtml/bindLinkPopupEvents 按 getEditingTestType 分流"
+    },
+    {
+      "id": "US-007",
+      "title": "数据层与 CSV 导入导出",
+      "description": "作为数据工程师，我希望新字段进入 plans.csv 导入导出链路，以便演示数据可迁移。",
+      "acceptanceCriteria": [
+        "plans.csv 导出含 test_type、day_type、weather_source、weather_file（如有）",
+        "旧版 plans.csv 无新列加载不报错，缺省 test_type=lane_control、weather_source=default",
+        "更新 normalizePlan、parsePlansCsv、plansToCsv；不扩展 link_measures 时段列",
+        "更新 docs/DATA_CSV.md §6",
+        "本地 python -m http.server 启动后导入导出无控制台报错"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": "PLANS_EXPORT_COLUMNS 扩展；DATA_CSV §6 更新"
+    },
+    {
+      "id": "US-008",
+      "title": "列表与信息面板展示适配",
+      "description": "作为分析师，我希望在列表和信息栏看到测试类型与工作日/周末信息。",
+      "acceptanceCriteria": [
+        "列表「方案类型」列可区分车道管控/收费评估文案",
+        "#linkInfoPanel 展示 day_type 中文（工作日/周末）与天气来源摘要",
+        "列表「天气」列：default 显示「默认」；csv 显示「自定义」或文件名缩写",
+        "本地 python -m http.server 启动后列表与信息面板无控制台报错"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": "renderTable formatTestTypeLabel/formatWeatherColumn；renderPlanInfoSection"
+    }
+  ]
+}
