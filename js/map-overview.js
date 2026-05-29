@@ -17,6 +17,69 @@
   let feeLinkById = new Map();
   let onLinkSelectCallback = null;
   let openPopup = null;
+  let evalHighlightIds = new Set();
+  let bboxDrawActive = false;
+  let bboxRectLayer = null;
+  let bboxDrawHandlers = null;
+
+  function segmentIntersectsRect(x1, y1, x2, y2, bbox) {
+    const { xmin, ymin, xmax, ymax } = bbox;
+    if (x1 >= xmin && x1 <= xmax && y1 >= ymin && y1 <= ymax) return true;
+    if (x2 >= xmin && x2 <= xmax && y2 >= ymin && y2 <= ymax) return true;
+    const edges = [
+      [xmin, ymin, xmax, ymin],
+      [xmax, ymin, xmax, ymax],
+      [xmax, ymax, xmin, ymax],
+      [xmin, ymax, xmin, ymin]
+    ];
+    for (let i = 0; i < edges.length; i++) {
+      const [ax, ay, bx, by] = edges[i];
+      if (segmentsIntersect(x1, y1, x2, y2, ax, ay, bx, by)) return true;
+    }
+    return false;
+  }
+
+  function segmentsIntersect(x1, y1, x2, y2, x3, y3, x4, y4) {
+    function orient(ax, ay, bx, by, cx, cy) {
+      return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    }
+    const o1 = orient(x1, y1, x2, y2, x3, y3);
+    const o2 = orient(x1, y1, x2, y2, x4, y4);
+    const o3 = orient(x3, y3, x4, y4, x1, y1);
+    const o4 = orient(x3, y3, x4, y4, x2, y2);
+    if (o1 === 0 && o2 === 0 && o3 === 0 && o4 === 0) return false;
+    return (o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0);
+  }
+
+  function linkIntersectsBbox(link, bbox) {
+    const coords = link.coords;
+    for (let i = 0; i < coords.length; i++) {
+      const [x, y] = coords[i];
+      if (x >= bbox.xmin && x <= bbox.xmax && y >= bbox.ymin && y <= bbox.ymax) return true;
+      if (i > 0) {
+        const [px, py] = coords[i - 1];
+        if (segmentIntersectsRect(px, py, x, y, bbox)) return true;
+      }
+    }
+    return false;
+  }
+
+  function findLinksInBbox(bbox) {
+    return baseLinks
+      .filter((link) => linkIntersectsBbox(link, bbox))
+      .map((link) => link.link_id);
+  }
+
+  function bboxFromLatLngBounds(bounds) {
+    const sw = bounds.getSouthWest();
+    const ne = bounds.getNorthEast();
+    return {
+      xmin: Math.min(sw.lng, ne.lng),
+      ymin: Math.min(sw.lat, ne.lat),
+      xmax: Math.max(sw.lng, ne.lng),
+      ymax: Math.max(sw.lat, ne.lat)
+    };
+  }
 
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -97,6 +160,12 @@
   }
 
   function styleForLink(linkId) {
+    if (evalHighlightIds.size > 0 && !evalHighlightIds.has(linkId)) {
+      return { color: "#cccccc", weight: 1, opacity: 0.35 };
+    }
+    if (evalHighlightIds.has(linkId)) {
+      return { color: "#52c41a", weight: 4 };
+    }
     if (prohibitedLinkIds.has(linkId)) {
       return { color: "#CC3333", weight: 5 };
     }
@@ -278,6 +347,7 @@
   }
 
   function destroy() {
+    cancelBBoxSelection();
     if (map) {
       map.remove();
       map = null;
@@ -288,6 +358,11 @@
     polylineByLinkId = {};
     selectedLinkId = null;
     prohibitedLinkIds = new Set();
+    feeLinkById = new Map();
+    evalHighlightIds = new Set();
+    bboxDrawActive = false;
+    bboxRectLayer = null;
+    bboxDrawHandlers = null;
     onLinkSelectCallback = null;
     openPopup = null;
   }
@@ -350,8 +425,109 @@
     onLinkSelectCallback = callback;
   }
 
+  function setEvalAreaHighlight(linkIds) {
+    evalHighlightIds = new Set(
+      (linkIds || []).filter((id) => id != null).map((id) => Number(id))
+    );
+    refreshAllStyles();
+  }
+
+  function clearEvalArea() {
+    evalHighlightIds = new Set();
+    if (bboxRectLayer && map) {
+      map.removeLayer(bboxRectLayer);
+      bboxRectLayer = null;
+    }
+    refreshAllStyles();
+  }
+
+  function cancelBBoxSelection() {
+    const cancelCb = bboxDrawHandlers && bboxDrawHandlers.onCancel;
+    bboxDrawActive = false;
+    if (bboxDrawHandlers && map) {
+      map.off("mousedown", bboxDrawHandlers.onMouseDown);
+      map.off("mousemove", bboxDrawHandlers.onMouseMove);
+      map.off("mouseup", bboxDrawHandlers.onMouseUp);
+      map.dragging.enable();
+      bboxDrawHandlers = null;
+    }
+    if (bboxRectLayer && map) {
+      map.removeLayer(bboxRectLayer);
+      bboxRectLayer = null;
+    }
+    if (cancelCb) cancelCb();
+  }
+
+  function isBBoxDrawing() {
+    return bboxDrawActive;
+  }
+
+  function startBBoxSelection(options) {
+    if (!map) return;
+    cancelBBoxSelection();
+    bboxDrawActive = true;
+    let startLatLng = null;
+    const opts = options || {};
+
+    function finish(bounds) {
+      bboxDrawActive = false;
+      map.off("mousedown", onMouseDown);
+      map.off("mousemove", onMouseMove);
+      map.off("mouseup", onMouseUp);
+      map.dragging.enable();
+      bboxDrawHandlers = null;
+      const bbox = bboxFromLatLngBounds(bounds);
+      const linkIds = findLinksInBbox(bbox);
+      if (typeof opts.onComplete === "function") opts.onComplete(bbox, linkIds);
+    }
+
+    function onMouseDown(e) {
+      if (!bboxDrawActive) return;
+      L.DomEvent.stopPropagation(e);
+      L.DomEvent.preventDefault(e);
+      startLatLng = e.latlng;
+      if (bboxRectLayer) map.removeLayer(bboxRectLayer);
+      bboxRectLayer = L.rectangle([startLatLng, startLatLng], {
+        color: "#1890ff",
+        weight: 2,
+        fillOpacity: 0.12
+      }).addTo(map);
+      map.dragging.disable();
+    }
+
+    function onMouseMove(e) {
+      if (!startLatLng || !bboxRectLayer) return;
+      bboxRectLayer.setBounds(L.latLngBounds(startLatLng, e.latlng));
+    }
+
+    function onMouseUp(e) {
+      if (!startLatLng || !bboxRectLayer) return;
+      L.DomEvent.stopPropagation(e);
+      const bounds = bboxRectLayer.getBounds();
+      const sw = bounds.getSouthWest();
+      const ne = bounds.getNorthEast();
+      if (Math.abs(ne.lng - sw.lng) < 1 && Math.abs(ne.lat - sw.lat) < 1) {
+        map.removeLayer(bboxRectLayer);
+        bboxRectLayer = null;
+        startLatLng = null;
+        map.dragging.enable();
+        return;
+      }
+      finish(bounds);
+    }
+
+    bboxDrawHandlers = { onMouseDown, onMouseMove, onMouseUp, onCancel: opts.onCancel };
+    map.on("mousedown", onMouseDown);
+    map.on("mousemove", onMouseMove);
+    map.on("mouseup", onMouseUp);
+  }
+
   function invalidateMapSize() {
     if (map) setTimeout(() => map.invalidateSize(), 80);
+  }
+
+  function getBaseLinks() {
+    return baseLinks;
   }
 
   global.MapOverview = {
@@ -361,6 +537,7 @@
     invalidateMapSize,
     getSelectedLinkId,
     getLinkById,
+    getBaseLinks,
     getLatLngForLink,
     clearSelection,
     setSelectedLink,
@@ -371,6 +548,13 @@
     setProhibitedLinks,
     clearMeasureMarkers,
     clearProhibitedLinks,
+    setEvalAreaHighlight,
+    clearEvalArea,
+    startBBoxSelection,
+    cancelBBoxSelection,
+    isBBoxDrawing,
+    findLinksInBbox,
+    linkIntersectsBbox,
     getBaseLinksCount: () => baseLinks.length
   };
 })(window);

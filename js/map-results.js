@@ -100,6 +100,8 @@
   let lastPopupLinkId = null;
   let lastPopupSide = null;
   let mapSyncLock = false;
+  let evalBbox = null;
+  let displayLinkIdSet = null;
 
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -193,16 +195,90 @@
     return val === true || val === 1 || val === "1" || val === "true";
   }
 
+  function segmentIntersectsRect(x1, y1, x2, y2, bbox) {
+    const { xmin, ymin, xmax, ymax } = bbox;
+    if (x1 >= xmin && x1 <= xmax && y1 >= ymin && y1 <= ymax) return true;
+    if (x2 >= xmin && x2 <= xmax && y2 >= ymin && y2 <= ymax) return true;
+    const edges = [
+      [xmin, ymin, xmax, ymin],
+      [xmax, ymin, xmax, ymax],
+      [xmax, ymax, xmin, ymax],
+      [xmin, ymax, xmin, ymin]
+    ];
+    for (let i = 0; i < edges.length; i++) {
+      const [ax, ay, bx, by] = edges[i];
+      if (segmentsIntersect(x1, y1, x2, y2, ax, ay, bx, by)) return true;
+    }
+    return false;
+  }
+
+  function segmentsIntersect(x1, y1, x2, y2, x3, y3, x4, y4) {
+    function orient(ax, ay, bx, by, cx, cy) {
+      return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    }
+    const o1 = orient(x1, y1, x2, y2, x3, y3);
+    const o2 = orient(x1, y1, x2, y2, x4, y4);
+    const o3 = orient(x3, y3, x4, y4, x1, y1);
+    const o4 = orient(x3, y3, x4, y4, x2, y2);
+    if (o1 === 0 && o2 === 0 && o3 === 0 && o4 === 0) return false;
+    return (o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0);
+  }
+
+  function linkIntersectsBbox(link, bbox) {
+    const coords = link.coords;
+    for (let i = 0; i < coords.length; i++) {
+      const [x, y] = coords[i];
+      if (x >= bbox.xmin && x <= bbox.xmax && y >= bbox.ymin && y <= bbox.ymax) return true;
+      if (i > 0) {
+        const [px, py] = coords[i - 1];
+        if (segmentIntersectsRect(px, py, x, y, bbox)) return true;
+      }
+    }
+    return false;
+  }
+
+  function getEvalBboxFromUrl() {
+    const raw = new URLSearchParams(global.location.search).get("eval_bbox");
+    if (!raw) return null;
+    const parts = raw.split(",").map((v) => parseFloat(v.trim()));
+    if (parts.length !== 4 || parts.some((n) => isNaN(n))) return null;
+    return { xmin: parts[0], ymin: parts[1], xmax: parts[2], ymax: parts[3] };
+  }
+
+  function getDisplayLinks() {
+    if (!displayLinkIdSet) return baseLinks;
+    return baseLinks.filter((l) => displayLinkIdSet.has(l.link_id));
+  }
+
   function normalizeMeasureRow(row) {
-    const isProhibited = parseMeasureBool(row.is_prohibited);
-    const hasFee = parseMeasureBool(row.has_congestion_fee);
+    let prohibited_lanes = String(
+      row.prohibited_lanes || row.prohibited_lane_count || row.closed_lanes || ""
+    ).trim();
+    if (!prohibited_lanes && parseMeasureBool(row.is_prohibited)) {
+      prohibited_lanes = String(row.prohibited_lane_count || row.closed_lanes || "").trim();
+    }
+    let fee_amount = "";
+    if (row.fee_amount !== "" && row.fee_amount != null && !isNaN(Number(row.fee_amount))) {
+      fee_amount = row.fee_amount;
+    } else if (parseMeasureBool(row.has_congestion_fee) && row.fee_amount !== "" && row.fee_amount != null) {
+      fee_amount = row.fee_amount;
+    }
+    const isProhibited = prohibited_lanes !== "";
+    const hasFee = fee_amount !== "";
+    let duration = "";
+    if (row.duration !== "" && row.duration != null) {
+      const d = parseInt(row.duration, 10);
+      if (!isNaN(d) && d >= 1) duration = d;
+    }
     return {
       simu_no: parseInt(row.simu_no, 10),
       link_id: parseInt(row.link_id, 10),
+      prohibited_lanes: isProhibited ? prohibited_lanes : "",
       is_prohibited: isProhibited,
-      prohibited_lanes: isProhibited ? (row.prohibited_lanes || "") : "",
       has_congestion_fee: hasFee,
-      fee_amount: hasFee && row.fee_amount !== "" && row.fee_amount != null ? row.fee_amount : "",
+      fee_amount: hasFee ? fee_amount : "",
+      start_time: row.start_time || "",
+      duration,
       RESULT_FILE: (row.RESULT_FILE || row.result_file || "").trim()
     };
   }
@@ -1286,11 +1362,12 @@
   function drawLinksOnLayer(linkLayer, polylineMap, dataSource, map, side) {
     return new Promise((resolve) => {
       let index = 0;
-      const total = baseLinks.length;
+      const links = getDisplayLinks();
+      const total = links.length;
       function batch() {
         const end = Math.min(index + BATCH_SIZE, total);
         for (; index < end; index++) {
-          const link = baseLinks[index];
+          const link = links[index];
           const latLngs = link.coords.map((p) => [p[1], p[0]]);
           const style = styleForLink(link.link_id, dataSource);
           const pl = L.polyline(latLngs, style);
@@ -1710,6 +1787,19 @@
       }))
       .filter((l) => l.coords.length >= 2 && !isNaN(l.link_id));
 
+    evalBbox = getEvalBboxFromUrl();
+    if (evalBbox) {
+      displayLinkIdSet = new Set(
+        baseLinks.filter((l) => linkIntersectsBbox(l, evalBbox)).map((l) => l.link_id)
+      );
+      const w = Math.abs(evalBbox.xmax - evalBbox.xmin).toFixed(1);
+      const h = Math.abs(evalBbox.ymax - evalBbox.ymin).toFixed(1);
+      document.getElementById("pageSubtitle").textContent +=
+        ` · 评估区域 ${w}×${h}（${displayLinkIdSet.size} 条路段）`;
+    } else {
+      displayLinkIdSet = null;
+    }
+
     validateResultsRows(baseRows, "基准结果");
     validateResultsRows(planRows, "方案结果");
 
@@ -1731,8 +1821,10 @@
         : null;
     resolvePlanEventTime();
 
-    const allCoords = baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
-    boundsLatLng = L.latLngBounds(allCoords);
+    const allCoords = getDisplayLinks().flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
+    boundsLatLng = allCoords.length ? L.latLngBounds(allCoords) : L.latLngBounds(
+      baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]))
+    );
 
     document.getElementById("loadingBox").hidden = true;
     document.getElementById("mapStage").hidden = false;

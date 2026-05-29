@@ -216,10 +216,38 @@
     .form-group input:focus, .form-group select:focus {
       border-color: #1890ff; outline: none; box-shadow: 0 0 0 2px rgba(24,144,255,0.2);
     }
-    .weather-source-options { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-    .weather-source-options label { display: flex; align-items: center; gap: 6px; color: #333; cursor: pointer; }
-    .weather-file-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-    .weather-file-name { font-size: 12px; color: #666; margin-top: 6px; word-break: break-all; }
+    .weather-source-options {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 32px;
+      font-size: 13px;
+    }
+    .weather-source-options .weather-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      color: #333;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .weather-file-row {
+      display: none;
+      margin-top: 10px;
+    }
+    .weather-file-row.is-visible { display: block; }
+    .weather-file-row input[type="file"] { font-size: 13px; max-width: 100%; }
+    .weather-file-name {
+      display: none;
+      font-size: 12px;
+      color: #666;
+      margin-top: 6px;
+      word-break: break-all;
+    }
+    .weather-file-name.is-visible { display: block; }
     .day-type-hint { font-size: 12px; color: #1890ff; margin-top: 4px; }
     .modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; }
     .btn-default { background: #fff; color: #333; border: 1px solid #d9d9d9; }
@@ -232,16 +260,33 @@
     .toast.show { display: block; }
     #loadStatus { display: none; }
     .map-section { display: none; position: relative; }
-    body.view-create .page { max-width: none; padding: 12px 20px 16px; }
+    body.view-create {
+      height: 100vh;
+      overflow: hidden;
+    }
+    body.view-create .page {
+      max-width: none;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 20px;
+      box-sizing: border-box;
+      overflow: hidden;
+    }
     body.view-create .list-panel { display: none; }
-    body.view-create .map-section { display: block; }
+    body.view-create .map-section {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
     body.view-create .footer-bar { display: none; }
-    /* 新建方案：1920×1080 下地图区高度（calc 预留顶栏；页面可纵向滚动） */
     .map-layout {
       display: none;
       gap: 12px;
       align-items: stretch;
-      min-height: calc(100vh - 100px);
+      flex: 1;
+      min-height: 0;
     }
     body.view-create .map-layout {
       display: flex;
@@ -250,8 +295,8 @@
       flex: 1;
       min-width: 0;
       width: auto;
-      height: calc(100vh - 100px);
-      min-height: 70vh;
+      height: 100%;
+      min-height: 0;
       background: #e8e8e8;
       border: 1px solid #d9d9d9;
       border-radius: 4px;
@@ -266,10 +311,34 @@
       border: 1px solid #d9d9d9;
       border-radius: 4px;
       padding: 16px;
-      overflow-y: auto;
-      max-height: calc(100vh - 100px);
+      overflow: hidden;
+      height: 100%;
+      box-sizing: border-box;
     }
-    body.view-create .link-info-panel { display: block; }
+    body.view-create .link-info-panel {
+      display: flex;
+      flex-direction: column;
+    }
+    .link-info-panel .info-section.plan-section { flex-shrink: 0; }
+    .link-info-panel .info-section.road-section {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      margin-top: 20px;
+    }
+    .plan-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .plan-actions .btn-block { width: 100%; }
+    .info-subsection-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #888;
+      margin: 10px 0 6px;
+    }
     .link-info-panel h3 {
       font-size: 14px;
       font-weight: 600;
@@ -330,12 +399,6 @@
       color: #0050b3;
       border-radius: 4px;
     }
-    #selectedLinkHint {
-      font-size: 13px;
-      color: #3366cc;
-      margin-top: 4px;
-      min-height: 18px;
-    }
     .link-measure-popup .leaflet-popup-content-wrapper {
       border-radius: 8px;
       padding: 0;
@@ -372,10 +435,15 @@
     .link-popup-radio { display: flex; gap: 12px; }
     .link-popup-radio label { display: inline-flex; align-items: center; gap: 4px; color: #333; margin: 0; cursor: pointer; }
     .link-popup-row input[type="number"],
-    .link-popup-row input[type="text"] {
+    .link-popup-row input[type="text"],
+    .link-popup-row input[type="time"],
+    .link-popup-row select {
       width: 100%; padding: 6px 8px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 13px;
       background: #fff; color: #333;
+      box-sizing: border-box;
     }
+    .link-popup-hint { font-size: 12px; color: #999; margin-top: 4px; }
+    body.view-create.map-bbox-drawing #mapOverview { cursor: crosshair; }
     .link-popup-row input:disabled {
       background: #f5f5f5; color: #999; cursor: not-allowed;
     }
@@ -403,16 +471,7 @@
       font-size: 18px;
       line-height: 24px;
     }
-    .map-predict-bar {
-      display: none;
-      position: fixed;
-      bottom: 16px;
-      right: 16px;
-      z-index: 100;
-    }
-    body.view-create .map-predict-bar { display: block; }
-    .map-predict-bar .btn { padding: 10px 24px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
-    .map-predict-bar .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .map-predict-bar { display: none !important; }
     .predict-overlay {
       position: fixed;
       inset: 0;
@@ -512,11 +571,15 @@
       <div class="map-layout" id="mapLayout">
         <div id="mapOverview"></div>
         <aside id="linkInfoPanel" class="link-info-panel" aria-label="方案与道路信息">
-          <section class="info-section">
+          <section class="info-section plan-section">
             <h3>方案基本信息</h3>
             <dl id="planInfoDl"></dl>
+            <div class="plan-actions">
+              <button type="button" class="btn btn-default btn-block" id="btnDrawEvalArea" aria-label="绘制评估区域">绘制评估区域</button>
+              <button type="button" class="btn btn-primary btn-block" id="btnPredictTest" aria-label="预测">预测</button>
+            </div>
           </section>
-          <section class="info-section">
+          <section class="info-section road-section">
             <h3>道路基本信息</h3>
             <dl id="roadInfoDl">
               <p class="info-placeholder">请点击地图路段查看道路信息</p>
@@ -531,10 +594,6 @@
     <button type="button" class="btn btn-primary" id="btnOpen">打开</button>
     <button type="button" class="btn btn-danger" id="btnDelete">删除</button>
     <button type="button" class="btn btn-default" id="btnExport" title="下载 plans.csv 与 link_measures.csv，分别覆盖 data/ 下同名文件">导出 CSV</button>
-  </div>
-
-  <div class="map-predict-bar" id="mapPredictBar">
-    <button type="button" class="btn btn-primary" id="btnPredictTest">预测</button>
   </div>
 
   <div class="predict-overlay" id="predictOverlay" hidden>
@@ -566,14 +625,13 @@
           <input type="date" id="inputEventDate" required />
           <p class="day-type-hint" id="dayTypeHint" hidden></p>
         </div>
-        <div id="selectedLinkHint"></div>
         <div class="form-group">
           <label>天气</label>
           <div class="weather-source-options">
-            <label><input type="radio" name="weatherSource" value="default" checked /> 默认天气数据</label>
-            <label><input type="radio" name="weatherSource" value="csv" /> 上传 CSV 文件</label>
+            <label class="weather-option"><input type="radio" name="weatherSource" value="default" checked /> 默认天气数据</label>
+            <label class="weather-option"><input type="radio" name="weatherSource" value="csv" /> 上传天气数据</label>
           </div>
-          <div class="weather-file-row" id="weatherFileRow" hidden>
+          <div class="weather-file-row" id="weatherFileRow">
             <input type="file" id="weatherFileInput" accept=".csv" />
           </div>
           <p class="weather-file-name" id="weatherFileName"></p>
@@ -589,7 +647,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
-  <script src="js/map-overview.js?v=20260528h"></script>
+  <script src="js/map-overview.js?v=20260529a"></script>
   <script>
     const CONFIG = {
       DATA_PATH: "data/plans.csv",
@@ -618,8 +676,7 @@
     ];
 
     const REQUIRED_MEASURE_COLUMNS = [
-      "simu_no", "link_id", "is_prohibited", "prohibited_lanes",
-      "has_congestion_fee", "fee_amount"
+      "simu_no", "link_id", "prohibited_lanes", "fee_amount", "start_time", "duration"
     ];
 
     const MEASURES_EXPORT_COLUMNS = [...REQUIRED_MEASURE_COLUMNS, "RESULT_FILE"];
@@ -668,6 +725,10 @@
     let weatherFilesByPlanId = {};
     let linkPopupSaveCommitted = false;
     let mapResizeHandlerBound = false;
+    /** 评估区域 bbox（平面坐标，会话内） */
+    let evalBbox = null;
+    let evalAreaLinkIds = [];
+    let evalDrawMode = false;
 
     function escapeHtml(str) {
       const d = document.createElement("div");
@@ -717,13 +778,16 @@
     function linkMeasuresToCsv(measures) {
       const header = MEASURES_EXPORT_COLUMNS.join(",");
       const rows = measures.map((m) => {
+        const plan = allPlans.find((p) => Number(p.simu_no) === Number(m.simu_no));
+        const testType = plan ? (plan.test_type || "lane_control") : "lane_control";
         const row = {
           simu_no: m.simu_no,
           link_id: m.link_id,
-          is_prohibited: m.is_prohibited ? "1" : "0",
-          prohibited_lanes: m.is_prohibited ? (m.prohibited_lanes || "") : "",
-          has_congestion_fee: m.has_congestion_fee ? "1" : "0",
-          fee_amount: m.has_congestion_fee && m.fee_amount !== "" ? String(m.fee_amount) : "",
+          prohibited_lanes: testType === "lane_control" ? (m.prohibited_lanes || "") : "",
+          fee_amount: testType === "toll_assessment" && m.fee_amount !== "" && m.fee_amount != null
+            ? String(m.fee_amount) : "",
+          start_time: m.start_time || "",
+          duration: m.duration !== "" && m.duration != null ? String(m.duration) : "",
           RESULT_FILE: resolveMeasureResultFile(m.simu_no, m.RESULT_FILE || m.result_file)
         };
         return MEASURES_EXPORT_COLUMNS.map((col) => csvEscapeCell(row[col])).join(",");
@@ -801,10 +865,12 @@
         linkMeasures.push(normalizeLinkMeasureRow({
           simu_no: simuNo,
           link_id: m.link_id,
-          is_prohibited: m.is_prohibited,
           prohibited_lanes: m.prohibited_lanes,
-          has_congestion_fee: m.has_congestion_fee,
-          fee_amount: m.fee_amount
+          fee_amount: m.fee_amount,
+          start_time: m.start_time,
+          duration: m.duration,
+          is_prohibited: m.is_prohibited,
+          has_congestion_fee: m.has_congestion_fee
         }));
       });
       delete plan._legacyMeasure;
@@ -900,15 +966,22 @@
     }
 
     function syncWeatherFileRow() {
-      const sourceEl = document.querySelector('input[name="weatherSource"]:checked');
+      const sourceEl = document.querySelector('#formNewPlan input[name="weatherSource"]:checked');
       const isCsv = sourceEl && sourceEl.value === "csv";
       const row = document.getElementById("weatherFileRow");
-      if (row) row.hidden = !isCsv;
+      if (row) row.classList.toggle("is-visible", isCsv);
       const nameEl = document.getElementById("weatherFileName");
       if (nameEl) {
-        if (isCsv && draftWeatherFileName) nameEl.textContent = `已选择：${draftWeatherFileName}`;
-        else if (isCsv) nameEl.textContent = "请选择 .csv 文件";
-        else nameEl.textContent = "";
+        if (isCsv && draftWeatherFileName) {
+          nameEl.textContent = `已选择：${draftWeatherFileName}`;
+          nameEl.classList.add("is-visible");
+        } else if (isCsv) {
+          nameEl.textContent = "请选择 .csv 文件";
+          nameEl.classList.add("is-visible");
+        } else {
+          nameEl.textContent = "";
+          nameEl.classList.remove("is-visible");
+        }
       }
     }
 
@@ -959,12 +1032,14 @@
       if (row.link_id != null && row.link_id !== "") {
         plan._legacyMeasure = {
           link_id: Number(row.link_id),
+          prohibited_lanes: row.prohibited_lanes || row.prohibited_lane_count || row.closed_lanes || "",
+          fee_amount: row.fee_amount !== "" && row.fee_amount != null ? Number(row.fee_amount) : "",
+          start_time: row.start_time || "",
+          duration: row.duration || "",
           is_prohibited: row.is_prohibited != null && row.is_prohibited !== ""
             ? parseBool01(row.is_prohibited) : false,
-          prohibited_lanes: row.prohibited_lanes || row.prohibited_lane_count || row.closed_lanes || "",
           has_congestion_fee: row.has_congestion_fee != null && row.has_congestion_fee !== ""
-            ? parseBool01(row.has_congestion_fee) : false,
-          fee_amount: row.fee_amount !== "" && row.fee_amount != null ? Number(row.fee_amount) : ""
+            ? parseBool01(row.has_congestion_fee) : false
         };
       } else if (row.link_measures_json) {
         try {
@@ -983,10 +1058,10 @@
       return {
         simu_no: simuNo,
         link_id: m.link_id,
-        is_prohibited: m.is_prohibited,
         prohibited_lanes: m.prohibited_lanes,
-        has_congestion_fee: m.has_congestion_fee,
         fee_amount: m.fee_amount,
+        start_time: m.start_time,
+        duration: m.duration,
         RESULT_FILE: resolveMeasureResultFile(simuNo, row.RESULT_FILE || row.result_file)
       };
     }
@@ -1003,11 +1078,20 @@
     function emptyLinkMeasure(linkId) {
       return {
         link_id: linkId != null ? Number(linkId) : "",
-        is_prohibited: false,
         prohibited_lanes: "",
-        has_congestion_fee: false,
-        fee_amount: ""
+        fee_amount: "",
+        start_time: "",
+        duration: ""
       };
+    }
+
+    function measureHasProhibition(m) {
+      return m && String(m.prohibited_lanes || "").trim() !== "";
+    }
+
+    function measureHasFee(m) {
+      if (!m || m.fee_amount === "" || m.fee_amount == null) return false;
+      return !isNaN(Number(m.fee_amount));
     }
 
     function normalizeLinkMeasure(m) {
@@ -1019,13 +1103,27 @@
       } else if (m.closed_lanes) {
         prohibited_lanes = String(m.closed_lanes).trim();
       }
+      if (!prohibited_lanes && parseBool01(m.is_prohibited)) {
+        const legacy = m.prohibited_lanes || m.prohibited_lane_count || m.closed_lanes;
+        if (legacy) prohibited_lanes = String(legacy).trim();
+      }
+      let fee_amount = "";
+      if (m.fee_amount !== "" && m.fee_amount != null && !isNaN(Number(m.fee_amount))) {
+        fee_amount = Number(m.fee_amount);
+      } else if (parseBool01(m.has_congestion_fee) && m.fee_amount !== "" && m.fee_amount != null) {
+        fee_amount = Number(m.fee_amount);
+      }
+      let duration = "";
+      if (m.duration !== "" && m.duration != null) {
+        const d = parseInt(m.duration, 10);
+        if (!isNaN(d) && d >= 1) duration = d;
+      }
       return {
         link_id: Number(m.link_id),
-        is_prohibited: parseBool01(m.is_prohibited),
         prohibited_lanes,
-        has_congestion_fee: parseBool01(m.has_congestion_fee),
-        fee_amount: parseBool01(m.has_congestion_fee) && m.fee_amount !== "" && m.fee_amount != null
-          ? Number(m.fee_amount) : ""
+        fee_amount,
+        start_time: m.start_time != null ? String(m.start_time).trim() : "",
+        duration
       };
     }
 
@@ -1064,16 +1162,30 @@
     }
 
     function formatClosedLanes(measure) {
-      if (!measure || !measure.is_prohibited) return "无";
-      const pl = measure.prohibited_lanes;
-      return pl != null && String(pl).trim() !== "" ? String(pl).trim() : "—";
+      if (!measureHasProhibition(measure)) return "无";
+      return String(measure.prohibited_lanes).trim();
     }
 
     function formatCongestionFeeRate(measure) {
-      if (!measure || !measure.has_congestion_fee) return "无";
-      const fee = measure.fee_amount;
-      if (fee !== "" && fee != null && !isNaN(Number(fee))) return String(fee);
-      return "—";
+      if (!measureHasFee(measure)) return "无";
+      return String(measure.fee_amount);
+    }
+
+    function formatDurationLabel(duration) {
+      if (duration === "" || duration == null) return "—";
+      const d = Number(duration);
+      if (isNaN(d) || d < 1) return "—";
+      const mins = d * 15;
+      if (mins % 60 === 0) return `${d}×15分钟（${mins / 60}小时）`;
+      return `${d}×15分钟（${mins}分钟）`;
+    }
+
+    function formatEvalAreaLabel() {
+      if (!evalBbox) return "未绘制";
+      const w = Math.abs(evalBbox.xmax - evalBbox.xmin).toFixed(1);
+      const h = Math.abs(evalBbox.ymax - evalBbox.ymin).toFixed(1);
+      const count = evalAreaLinkIds.length;
+      return `${w}×${h}，${count} 条路段`;
     }
 
     function renderInfoRow(label, value) {
@@ -1131,7 +1243,8 @@
         ["日型", ctx.day_type],
         ["天气", ctx.weather],
         ["事件日期", ctx.event_date],
-        ["基础方案", ctx.base_plan_name]
+        ["基础方案", ctx.base_plan_name],
+        ["评估范围", formatEvalAreaLabel()]
       ].map(([k, v]) => renderInfoRow(k, v)).join("");
     }
 
@@ -1148,13 +1261,34 @@
         return;
       }
       const measure = getSavedMeasureForLink(linkId);
-      roadDl.innerHTML = [
+      const testType = getEditingTestType();
+      const hasMeasure = getMeasuresList().some((m) => m.link_id === linkId);
+      const baseRows = [
         ["道路名称", formatRoadName(link)],
         ["道路等级", formatLevelName(link.LEVEL)],
-        ["当前车道数", link.NUMLANES ? String(link.NUMLANES) : "—"],
-        ["封闭车道", formatClosedLanes(measure)],
-        ["费率", formatCongestionFeeRate(measure)]
-      ].map(([k, v]) => renderInfoRow(k, v)).join("");
+        ["当前车道数", link.NUMLANES ? String(link.NUMLANES) : "—"]
+      ];
+      let measureHtml = "";
+      if (!hasMeasure) {
+        measureHtml = '<p class="info-placeholder">该路段暂无措施</p>';
+      } else if (testType === "lane_control") {
+        measureHtml = `
+          <div class="info-subsection-title">禁行措施</div>
+          ${[
+            ["禁行车道", formatClosedLanes(measure)],
+            ["开始时间", measure.start_time || "—"],
+            ["持续时间", formatDurationLabel(measure.duration)]
+          ].map(([k, v]) => renderInfoRow(k, v)).join("")}`;
+      } else {
+        measureHtml = `
+          <div class="info-subsection-title">收费措施</div>
+          ${[
+            ["费率", formatCongestionFeeRate(measure)],
+            ["开始时间", measure.start_time || "—"],
+            ["持续时间", formatDurationLabel(measure.duration)]
+          ].map(([k, v]) => renderInfoRow(k, v)).join("")}`;
+      }
+      roadDl.innerHTML = baseRows.map(([k, v]) => renderInfoRow(k, v)).join("") + measureHtml;
     }
 
     function updatePredictTestButton() {
@@ -1166,7 +1300,7 @@
       btn.disabled = !inCreate || running;
       btn.textContent = running ? "预测中…" : "预测";
       btn.title = inCreate
-        ? "运行演示预测并查看 CBD 网格中心案例（simu_no=15）"
+        ? "运行交通预测并进入结果页"
         : "请在路网编辑模式中使用";
     }
 
@@ -1228,11 +1362,26 @@
         showToast("请先进入新建方案路网页面");
         return;
       }
-      ensurePlanBeforePredict();
+      if (!evalBbox) {
+        showToast("请先绘制评估区域");
+        return;
+      }
+      const simuNo = ensurePlanBeforePredict();
+      if (simuNo == null) {
+        showToast("请先填写方案基本信息（名称、日期、测试类型）");
+        return;
+      }
       setPredictRunning(true);
       showToast("正在进行交通预测仿真，请稍候…");
       await new Promise((resolve) => setTimeout(resolve, CONFIG.predictDelayMs));
-      window.location.href = `index.html?simu_no=${CONFIG.showcaseSimuNo}`;
+      const bboxParam = [
+        evalBbox.xmin, evalBbox.ymin, evalBbox.xmax, evalBbox.ymax
+      ].map((v) => Number(v).toFixed(1)).join(",");
+      const targetSimu = allPlans.some((p) => Number(p.simu_no) === Number(simuNo))
+        ? simuNo
+        : CONFIG.showcaseSimuNo;
+      window.location.href =
+        `index.html?simu_no=${targetSimu}&eval_bbox=${encodeURIComponent(bboxParam)}`;
     }
 
     function updateLinkInfoPanel(linkId) {
@@ -1317,10 +1466,10 @@
       if (typeof MapOverview === "undefined") return;
       const list = getMeasuresList();
       const prohibitedIds = list
-        .filter((m) => parseBool01(m.is_prohibited))
+        .filter((m) => measureHasProhibition(m))
         .map((m) => m.link_id);
       const feeLinks = list
-        .filter((m) => parseBool01(m.has_congestion_fee))
+        .filter((m) => measureHasFee(m))
         .map((m) => ({
           link_id: m.link_id,
           fee_amount: m.fee_amount !== "" && m.fee_amount != null ? m.fee_amount : ""
@@ -1328,36 +1477,44 @@
       MapOverview.setMeasureMarkers({ prohibitedLinkIds: prohibitedIds, feeLinks });
     }
 
+    function buildLaneSelectOptions(numLanes, selected) {
+      const max = Math.min(3, numLanes > 0 ? numLanes : 3);
+      let html = '<option value="">请选择</option>';
+      for (let i = 1; i <= max; i++) {
+        const sel = String(selected) === String(i) ? " selected" : "";
+        html += `<option value="${i}"${sel}>${i}</option>`;
+      }
+      return html;
+    }
+
+    function buildTimeFieldsHtml(measure) {
+      const startVal = measure.start_time || "";
+      const durVal = measure.duration !== "" && measure.duration != null ? String(measure.duration) : "";
+      return `
+          <div class="link-popup-row">
+            <label>开始时间</label>
+            <input type="time" class="pop-start-time" value="${escapeHtml(startVal)}" step="900" />
+          </div>
+          <div class="link-popup-row">
+            <label>持续时间（15 分钟/步）</label>
+            <input type="number" class="pop-duration" min="1" step="1" value="${escapeHtml(durVal)}" />
+            <p class="link-popup-hint">例如 4 表示 1 小时</p>
+          </div>`;
+    }
+
     function buildLinkPopupHtml(link, measure) {
       const title = formatRoadName(link);
       const lanes = link ? link.NUMLANES : 0;
       const testType = getEditingTestType();
-      const pYes = measure.is_prohibited ? "checked" : "";
-      const pNo = !measure.is_prohibited ? "checked" : "";
-      const fYes = measure.has_congestion_fee ? "checked" : "";
-      const fNo = !measure.has_congestion_fee ? "checked" : "";
       const laneVal = measure.prohibited_lanes || "";
       const feeVal = measure.fee_amount !== "" ? measure.fee_amount : "";
+      const timeFields = buildTimeFieldsHtml(measure);
       const laneBlock = testType === "lane_control" ? `
-          <div class="link-popup-row">
-            <label>是否禁行</label>
-            <div class="link-popup-radio">
-              <label><input type="radio" name="popProhibited" value="1" ${pYes} /> 是</label>
-              <label><input type="radio" name="popProhibited" value="0" ${pNo} /> 否</label>
-            </div>
-          </div>
           <div class="link-popup-row" id="popLaneRow">
-            <label>禁行车道（可多条）</label>
-            <input type="text" class="pop-prohibited-lanes" placeholder="如：1,2 或 1-3" value="${escapeHtml(laneVal)}" />
+            <label>禁行车道</label>
+            <select class="pop-prohibited-lanes">${buildLaneSelectOptions(lanes, laneVal)}</select>
           </div>` : "";
       const feeBlock = testType === "toll_assessment" ? `
-          <div class="link-popup-row">
-            <label>是否收取拥堵费</label>
-            <div class="link-popup-radio">
-              <label><input type="radio" name="popFee" value="1" ${fYes} /> 是</label>
-              <label><input type="radio" name="popFee" value="0" ${fNo} /> 否</label>
-            </div>
-          </div>
           <div class="link-popup-row" id="popFeeRow">
             <label>费用是多少</label>
             <input type="number" class="pop-fee-amount" min="0" step="0.1" value="${feeVal}" />
@@ -1370,6 +1527,7 @@
           </div>
           ${laneBlock}
           ${feeBlock}
+          ${timeFields}
           <div class="link-popup-actions">
             <button type="button" class="btn-save" id="popBtnSave">保存</button>
             <button type="button" class="btn-del" id="popBtnDelete">删除</button>
@@ -1377,51 +1535,25 @@
         </div>`;
     }
 
+    function readPopupTimeFields(inner) {
+      const startEl = inner.querySelector(".pop-start-time");
+      const durEl = inner.querySelector(".pop-duration");
+      const start_time = startEl ? startEl.value.trim() : "";
+      const durationRaw = durEl ? parseInt(durEl.value, 10) : NaN;
+      return { start_time, duration: durationRaw };
+    }
+
     function bindLinkPopupEvents(linkId, link, popupRoot) {
       const root = popupRoot || document;
       const inner = root.querySelector(".link-popup-inner");
       if (!inner) return;
       const numLanes = link ? link.NUMLANES : parseInt(inner.dataset.numlanes, 10) || 1;
-      const laneInput = inner.querySelector(".pop-prohibited-lanes");
+      const laneSelect = inner.querySelector(".pop-prohibited-lanes");
       const feeInput = inner.querySelector(".pop-fee-amount");
       const btnSave = inner.querySelector("#popBtnSave");
       const btnDelete = inner.querySelector("#popBtnDelete");
       const btnClose = inner.querySelector(".link-popup-close");
-
-      function setInputEnabled(input, enabled) {
-        if (!input) return;
-        input.disabled = !enabled;
-        if (enabled) {
-          input.removeAttribute("disabled");
-          input.readOnly = false;
-        } else {
-          input.setAttribute("disabled", "disabled");
-        }
-      }
-
       const testType = inner.dataset.testType || getEditingTestType();
-
-      function syncToggles() {
-        if (testType === "lane_control") {
-          const prohibited = inner.querySelector('input[name="popProhibited"]:checked');
-          const isP = prohibited && prohibited.value === "1";
-          setInputEnabled(laneInput, isP);
-        } else if (testType === "toll_assessment") {
-          const fee = inner.querySelector('input[name="popFee"]:checked');
-          const isF = fee && fee.value === "1";
-          setInputEnabled(feeInput, isF);
-        }
-      }
-
-      inner.querySelectorAll('input[name="popProhibited"]').forEach((el) => {
-        el.addEventListener("change", syncToggles);
-        el.addEventListener("click", syncToggles);
-      });
-      inner.querySelectorAll('input[name="popFee"]').forEach((el) => {
-        el.addEventListener("change", syncToggles);
-        el.addEventListener("click", syncToggles);
-      });
-      syncToggles();
 
       if (btnClose) {
         btnClose.addEventListener("click", (e) => {
@@ -1433,50 +1565,46 @@
 
       btnSave.addEventListener("click", (e) => {
         e.stopPropagation();
+        const { start_time, duration } = readPopupTimeFields(inner);
+        if (!start_time) {
+          showToast("请填写开始时间");
+          return;
+        }
+        if (isNaN(duration) || duration < 1) {
+          showToast("持续时间须为不小于 1 的整数（15 分钟/步）");
+          return;
+        }
         let measure;
         if (testType === "lane_control") {
-          const prohibitedEl = inner.querySelector('input[name="popProhibited"]:checked');
-          const isProhibited = prohibitedEl && prohibitedEl.value === "1";
-          const lanesStr = laneInput ? laneInput.value.trim() : "";
-          let prohibitedLanes = "";
-          if (isProhibited) {
-            if (!lanesStr) {
-              showToast("请填写禁行车道，如 1,2");
-              return;
-            }
-            const laneNums = parseProhibitedLanesInput(lanesStr);
-            if (laneNums.length === 0) {
-              showToast("禁行车道格式无效，示例：1,2 或 1-3");
-              return;
-            }
-            const invalid = laneNums.find((n) => n < 1 || n > numLanes);
-            if (invalid != null) {
-              showToast(`车道号须在 1～${numLanes} 之间`);
-              return;
-            }
-            prohibitedLanes = laneNums.join(",");
+          const lane = laneSelect ? laneSelect.value : "";
+          if (!lane) {
+            showToast("请选择禁行车道");
+            return;
+          }
+          const laneNum = parseInt(lane, 10);
+          if (laneNum < 1 || laneNum > numLanes) {
+            showToast(`车道号须在 1～${numLanes} 之间`);
+            return;
           }
           measure = {
             link_id: linkId,
-            is_prohibited: isProhibited,
-            prohibited_lanes: prohibitedLanes,
-            has_congestion_fee: false,
-            fee_amount: ""
+            prohibited_lanes: String(laneNum),
+            fee_amount: "",
+            start_time,
+            duration
           };
         } else {
-          const feeEl = inner.querySelector('input[name="popFee"]:checked');
-          const isFee = feeEl && feeEl.value === "1";
           const feeAmount = feeInput ? parseFloat(feeInput.value) : NaN;
-          if (isFee && (feeInput.value === "" || isNaN(feeAmount) || feeAmount < 0)) {
+          if (!feeInput || feeInput.value === "" || isNaN(feeAmount) || feeAmount < 0) {
             showToast("请填写有效的费用金额");
             return;
           }
           measure = {
             link_id: linkId,
-            is_prohibited: false,
             prohibited_lanes: "",
-            has_congestion_fee: isFee,
-            fee_amount: isFee ? feeAmount : ""
+            fee_amount: feeAmount,
+            start_time,
+            duration
           };
         }
         linkPopupSaveCommitted = true;
@@ -1503,6 +1631,7 @@
 
     function openLinkMeasurePopup(linkId, latLng) {
       if (typeof MapOverview === "undefined") return;
+      if (evalDrawMode || (MapOverview.isBBoxDrawing && MapOverview.isBBoxDrawing())) return;
       if (mapEditingSimuNo == null) {
         showToast("请先创建方案后再配置路段措施");
         return;
@@ -1532,9 +1661,6 @@
 
     function updateSelectedLinkHint() {
       const id = typeof MapOverview !== "undefined" ? MapOverview.getSelectedLinkId() : null;
-      const modalText = id != null ? `已选路段：${id}` : "未选择路段（可选，直接在地图上点击路段）";
-      const modalEl = document.getElementById("selectedLinkHint");
-      if (modalEl) modalEl.textContent = modalText;
       const mapEl = document.getElementById("mapSelectedLinkHint");
       if (!mapEl) return;
       if (document.body.classList.contains("view-create") && id != null) {
@@ -1566,6 +1692,7 @@
 
       try {
         const onLinkClick = (linkId, latLng) => {
+          if (evalDrawMode || (MapOverview.isBBoxDrawing && MapOverview.isBBoxDrawing())) return;
           updateLinkInfoPanel(linkId);
           openLinkMeasurePopup(linkId, latLng);
           updateSelectedLinkHint();
@@ -1599,6 +1726,12 @@
     function exitCreateMode() {
       closeNewPlanModal();
       closeLinkMeasurePopup();
+      if (evalDrawMode && typeof MapOverview !== "undefined") {
+        MapOverview.cancelBBoxSelection();
+      }
+      evalDrawMode = false;
+      document.body.classList.remove("map-bbox-drawing");
+      clearEvalArea();
       unbindMapLayoutResize();
       mapEditingSimuNo = null;
       if (mapInitialized && typeof MapOverview !== "undefined") {
@@ -1766,7 +1899,7 @@
       const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
       if (lines.length < 2) return [];
       const headers = lines[0].split(",").map(h => h.trim());
-      for (const col of REQUIRED_MEASURE_COLUMNS) {
+      for (const col of ["simu_no", "link_id"]) {
         if (!headers.includes(col)) {
           throw new Error(`link_measures.csv 缺少必填列: ${col}`);
         }
@@ -1780,10 +1913,12 @@
         rows.push(normalizeLinkMeasureRow({
           simu_no: parseInt(row.simu_no, 10),
           link_id: parseInt(row.link_id, 10),
-          is_prohibited: row.is_prohibited,
           prohibited_lanes: row.prohibited_lanes || row.prohibited_lane_count || row.closed_lanes,
-          has_congestion_fee: row.has_congestion_fee,
           fee_amount: row.fee_amount,
+          start_time: row.start_time || "",
+          duration: row.duration || "",
+          is_prohibited: row.is_prohibited,
+          has_congestion_fee: row.has_congestion_fee,
           RESULT_FILE: row.RESULT_FILE || row.result_file
         }));
       }
@@ -1879,9 +2014,59 @@
     function planHasLaneControl(simuNo) {
       return allLinkMeasures.some((m) => {
         if (Number(m.simu_no) !== Number(simuNo)) return false;
-        const prohibited = m.is_prohibited === 1 || m.is_prohibited === "1" || m.is_prohibited === true;
-        const lanes = String(m.prohibited_lanes || "").trim();
-        return prohibited || lanes.length > 0;
+        return measureHasProhibition(m);
+      });
+    }
+
+    function clearEvalArea() {
+      evalBbox = null;
+      evalAreaLinkIds = [];
+      if (typeof MapOverview !== "undefined") {
+        MapOverview.clearEvalArea();
+      }
+      const btn = document.getElementById("btnDrawEvalArea");
+      if (btn) btn.textContent = "绘制评估区域";
+      renderPlanInfoSection();
+    }
+
+    function applyEvalAreaResult(bbox, linkIds) {
+      evalBbox = bbox;
+      evalAreaLinkIds = linkIds || [];
+      if (typeof MapOverview !== "undefined") {
+        MapOverview.setEvalAreaHighlight(evalAreaLinkIds);
+      }
+      const btn = document.getElementById("btnDrawEvalArea");
+      if (btn) btn.textContent = "重新绘制评估区域";
+      renderPlanInfoSection();
+      showToast(`已框选 ${evalAreaLinkIds.length} 条路段`);
+    }
+
+    function startEvalAreaDraw() {
+      if (typeof MapOverview === "undefined" || !MapOverview.getMap()) {
+        showToast("地图尚未加载完成");
+        return;
+      }
+      if (evalDrawMode) {
+        MapOverview.cancelBBoxSelection();
+        evalDrawMode = false;
+        document.body.classList.remove("map-bbox-drawing");
+        return;
+      }
+      MapOverview.closeLinkPopup();
+      clearEvalArea();
+      evalDrawMode = true;
+      document.body.classList.add("map-bbox-drawing");
+      showToast("在地图上拖拽绘制矩形评估区域（Esc 取消）");
+      MapOverview.startBBoxSelection({
+        onComplete(bbox, linkIds) {
+          evalDrawMode = false;
+          document.body.classList.remove("map-bbox-drawing");
+          applyEvalAreaResult(bbox, linkIds);
+        },
+        onCancel() {
+          evalDrawMode = false;
+          document.body.classList.remove("map-bbox-drawing");
+        }
       });
     }
 
@@ -2098,6 +2283,7 @@
       renderBreadcrumb();
       loadWeatherFilesFromStorage();
       bindWeatherFileInput();
+      syncWeatherFileRow();
 
       if (location.protocol === "file:") {
         showAlert("请使用 python -m http.server 访问", "error");
@@ -2140,6 +2326,14 @@
       });
       document.getElementById("btnBackToList").addEventListener("click", cancelCreateFlow);
       document.getElementById("btnPredictTest").addEventListener("click", runPredictionTest);
+      document.getElementById("btnDrawEvalArea").addEventListener("click", startEvalAreaDraw);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && evalDrawMode && typeof MapOverview !== "undefined") {
+          MapOverview.cancelBBoxSelection();
+          evalDrawMode = false;
+          document.body.classList.remove("map-bbox-drawing");
+        }
+      });
       document.getElementById("btnModalCancel").addEventListener("click", cancelCreateFlow);
       document.getElementById("btnModalCloseX").addEventListener("click", closeNewPlanModal);
       document.getElementById("formNewPlan").addEventListener("submit", (e) => {

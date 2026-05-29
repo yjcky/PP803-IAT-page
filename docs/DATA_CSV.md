@@ -295,11 +295,13 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 |------|------|------|------|
 | `simu_no` | 整数 | 是 | 关联 `plans.simu_no` |
 | `link_id` | 整数 | 是 | 路段 ID（`base_link_info.link_id`） |
-| `is_prohibited` | 0/1 | 是 | 是否禁行 |
-| `prohibited_lanes` | 字符串 | 否 | 禁行车道，如 `1,2` 或 `1-3`；未禁行时为空 |
-| `has_congestion_fee` | 0/1 | 是 | 是否收取拥堵费 |
-| `fee_amount` | 数值 | 否 | 费用金额；未收费时为空 |
+| `prohibited_lanes` | 字符串 | 否 | 禁行车道号（车道管控方案填写，如 `2`）；无措施时为空 |
+| `fee_amount` | 数值 | 否 | 费用金额（收费评估方案填写）；无措施时为空 |
+| `start_time` | 字符串 | 否 | 措施开始时间，`HH:mm`（如 `07:30`） |
+| `duration` | 整数 | 否 | 持续时长，单位为 **15 分钟**（如 `4` = 1 小时） |
 | `RESULT_FILE` | 字符串 | 是 | 措施实施后仿真结果文件，如 `link_results_1.csv`；与 `plans.result_file`、`scenarios.RESULT_FILE` 语义一致 |
+
+> **已废弃列**（导入旧文件时仍可读）：`is_prohibited`、`has_congestion_fee`。导出新文件不再包含这两列；是否禁行/收费由 `prohibited_lanes` / `fee_amount` 是否非空推断。
 
 **关联规则**
 
@@ -312,19 +314,19 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 
 | 界面 | link_measures.csv | scenarios.csv（后续） |
 |------|-------------------|------------------------|
-| 是否禁行 | `is_prohibited` | `NUMLANES_NEW`（0=全禁行） |
-| 禁行车道（可多条） | `prohibited_lanes` | 按关闭车道号 |
-| 是否收取拥堵费 | `has_congestion_fee` | `PLAN_TYPE=congestion_pricing` |
+| 禁行车道（下拉 1–3） | `prohibited_lanes` | 按关闭车道号 |
 | 费用是多少 | `fee_amount` | `FEE_RATE` |
+| 开始时间 | `start_time` | `TIMEINT`（后续） |
+| 持续时间（15 分钟/步） | `duration` | — |
 
 **唯一性约定（页面逻辑）**：同一 `simu_no` + `link_id` 仅保留一条，保存时覆盖该路段配置。
 
 ### 7.2 样例
 
 ```csv
-simu_no,link_id,is_prohibited,prohibited_lanes,has_congestion_fee,fee_amount,RESULT_FILE
-1,12001,1,"1,2",0,,link_results_1.csv
-1,12005,0,,1,3.5,link_results_1.csv
+simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE
+1,12001,2,,07:30,4,link_results_1.csv
+1,12005,,3.5,08:00,8,link_results_1.csv
 ```
 
 ---

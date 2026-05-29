@@ -1,124 +1,115 @@
-{
-  "project": "PP803-IAT-page",
-  "branchName": "ralph/new-plan-modal-v2",
-  "description": "新建方案弹窗改造：测试类型分流、日期工作日/周末、天气上传、路段编辑互斥",
-  "userStories": [
-    {
-      "id": "US-001",
-      "title": "弹窗新增测试类型并必填",
-      "description": "作为分析师，我希望在创建方案时选择「车道管控」或「收费评估」，以便后续路段编辑不会混用两种措施。",
-      "acceptanceCriteria": [
-        "#modalNew 首项为「测试类型」下拉：车道管控(lane_control)、收费评估(toll_assessment)，必填",
-        "未选测试类型时点击「创建」阻止提交并提示",
-        "创建成功后 plan.test_type 正确；plan_type 映射 lane_control→event_impact、toll_assessment→congestion_pricing",
-        "弹窗标题保持「新建事件方案」",
-        "本地 python -m http.server 启动后 plans.html 无控制台报错"
-      ],
-      "priority": 1,
-      "passes": true,
-      "notes": "inputTestType 首项；createPlanFromForm 校验并映射 plan_type"
-    },
-    {
-      "id": "US-002",
-      "title": "移除弹窗时间字段",
-      "description": "作为分析师，我希望新建弹窗不再填写时间，本迭代也不在数据中写入时段。",
-      "acceptanceCriteria": [
-        "移除 #inputEventTime 及弹窗「时间」表单项",
-        "仅填名称、日期、测试类型可成功创建，不要求 event_time",
-        "新建方案 plan.event_time 为空；路段弹窗无时段输入；不新增 link_measures.measure_time",
-        "formatUpdatedAt 无时间时使用统一占位（如 00:00）",
-        "本地 python -m http.server 启动后创建方案流程无控制台报错"
-      ],
-      "priority": 2,
-      "passes": true,
-      "notes": "移除时间输入；event_time 留空；formatUpdatedAt 默认 00:00"
-    },
-    {
-      "id": "US-003",
-      "title": "日期推导工作日/周末",
-      "description": "作为数据工程师，我希望方案日期自动标识工作日或周末，以便仿真数据按日型选取。",
-      "acceptanceCriteria": [
-        "实现 deriveDayType：周一至五→weekday，周六日→weekend",
-        "2026-05-27 创建方案 day_type=weekday；周六日创建为 weekend",
-        "导出 plans.csv 含 day_type 列；旧 CSV 无该列时由 event_date 回算或默认 weekday",
-        "本地 python -m http.server 启动后导出 CSV 无控制台报错"
-      ],
-      "priority": 3,
-      "passes": true,
-      "notes": "deriveDayType + dayTypeHint + normalizePlan 回算"
-    },
-    {
-      "id": "US-004",
-      "title": "天气默认或上传任意 CSV",
-      "description": "作为分析师，我希望使用系统默认天气或上传任意 .csv 文件，而不是从固定下拉中选择。",
-      "acceptanceCriteria": [
-        "取消天气下拉；提供「默认天气数据」与上传 .csv 二选一 UI",
-        "接受任意 .csv 扩展名文件，仅保存文件名到 weather_file，不校验列格式",
-        "weather_source 为 default 或 csv；切回默认时清除上传引用",
-        "导出 plans.csv 含 weather_source 与 weather_file（如有）",
-        "本地 python -m http.server 启动后上传与切换天气模式无控制台报错"
-      ],
-      "priority": 4,
-      "passes": true,
-      "notes": "weatherSource 单选 + weatherFileInput；localStorage pp803-weather-files-v1"
-    },
-    {
-      "id": "US-005",
-      "title": "未创建方案时禁止编辑路段",
-      "description": "作为分析师，我希望必须先创建方案才能配置路段，避免未落库数据丢失或类型不明。",
-      "acceptanceCriteria": [
-        "mapEditingSimuNo 为 null 时点击路段不打开措施弹窗，Toast「请先创建方案后再配置路段措施」",
-        "创建后 mapEditingSimuNo 有值时可正常打开路段弹窗",
-        "创建前不向 pendingLinkMeasures 写入",
-        "本地 python -m http.server 启动后新建流程无控制台报错"
-      ],
-      "priority": 5,
-      "passes": true,
-      "notes": "openLinkMeasurePopup 拦截；upsertMeasure 需 simu_no"
-    },
-    {
-      "id": "US-006",
-      "title": "路段弹窗按测试类型仅展示一种措施",
-      "description": "作为分析师，我希望路段编辑界面只出现与方案测试类型一致的字段，以免误配另一种措施。",
-      "acceptanceCriteria": [
-        "test_type=lane_control 时路段弹窗仅禁行相关字段，无拥堵费与时段输入",
-        "test_type=toll_assessment 时路段弹窗仅收费相关字段，无禁行与时段输入",
-        "保存车道管控时 has_congestion_fee=0；保存收费评估时 is_prohibited=0 且 prohibited_lanes 为空",
-        "buildLinkPopupHtml 按 test_type 生成 HTML；从 mapEditingSimuNo 对应方案读取 test_type",
-        "本地 python -m http.server 启动后路段保存无控制台报错"
-      ],
-      "priority": 6,
-      "passes": true,
-      "notes": "buildLinkPopupHtml/bindLinkPopupEvents 按 getEditingTestType 分流"
-    },
-    {
-      "id": "US-007",
-      "title": "数据层与 CSV 导入导出",
-      "description": "作为数据工程师，我希望新字段进入 plans.csv 导入导出链路，以便演示数据可迁移。",
-      "acceptanceCriteria": [
-        "plans.csv 导出含 test_type、day_type、weather_source、weather_file（如有）",
-        "旧版 plans.csv 无新列加载不报错，缺省 test_type=lane_control、weather_source=default",
-        "更新 normalizePlan、parsePlansCsv、plansToCsv；不扩展 link_measures 时段列",
-        "更新 docs/DATA_CSV.md §6",
-        "本地 python -m http.server 启动后导入导出无控制台报错"
-      ],
-      "priority": 7,
-      "passes": true,
-      "notes": "PLANS_EXPORT_COLUMNS 扩展；DATA_CSV §6 更新"
-    },
-    {
-      "id": "US-008",
-      "title": "列表与信息面板展示适配",
-      "description": "作为分析师，我希望在列表和信息栏看到测试类型与工作日/周末信息。",
-      "acceptanceCriteria": [
-        "列表「方案类型」列可区分车道管控/收费评估文案",
-        "#linkInfoPanel 展示 day_type 中文（工作日/周末）与天气来源摘要",
-        "列表「天气」列：default 显示「默认」；csv 显示「自定义」或文件名缩写",
-        "本地 python -m http.server 启动后列表与信息面板无控制台报错"
-      ],
-      "priority": 8,
-      "passes": true,
-      "notes": "renderTable formatTestTypeLabel/formatWeatherColumn；renderPlanInfoSection"
-    }
-  ]
-}
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/page2-measures-eval-area",
+  "description": "Page2 第一次迭代：路段措施简化与时段时间、右栏布局、绘制评估区域与结果页过滤展示",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "link_measures 扩展 start_time 与 duration",
+      "description": "作为交通分析师，我希望路段措施数据模型支持开始时间与持续时间字段，以便写入 CSV 并在后续页面使用。",
+      "acceptanceCriteria": [
+        "plans.html 中 LINK_MEASURES_COLUMNS 含 start_time、duration；移除 is_prohibited、has_congestion_fee 导出新列",
+        "列顺序为 simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE",
+        "内存/localStorage 措施对象含 start_time（HH:mm 字符串）与 duration（>=1 的整数，单位 15 分钟）",
+        "linkMeasuresToCsv 与 parseLinkMeasures 读写新列；data/link_measures.csv 演示行补充新列",
+        "docs/DATA_CSV.md 第 7 节 link_measures.csv 字段说明已更新",
+        "本地 python -m http.server 启动后 plans.html 无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "MEASURES_EXPORT_COLUMNS 新 schema；DATA_CSV.md 与 data/link_measures.csv 已更新"
+    },
+    {
+      "id": "US-002",
+      "title": "路段弹窗去掉开关并改下拉",
+      "description": "作为交通分析师，我希望配置路段措施时不再选择「是否禁行/是否收费」，而是直接填写具体车道或费用，以便减少多余步骤（无措施=无记录）。",
+      "acceptanceCriteria": [
+        "车道管控弹窗不显示「是否禁行」；禁行车道为下拉单选 1/2/3（NUMLANES<3 时仅展示有效选项），默认占位「请选择」",
+        "收费评估弹窗不显示「是否收取拥堵费」；直接显示费用数字输入（必填，>=0）",
+        "弹窗含开始时间（type=time，HH:mm）与持续时间（整数，最小 1，单位 15 分钟，建议显示换算提示）",
+        "保存时校验车道/费用、开始时间非空、duration>=1；车道管控写 prohibited_lanes 单值如 \"2\"；删除按钮移除 simu_no+link_id 措施记录",
+        "refreshMeasureVisual：prohibited_lanes 非空视为禁行；fee_amount 非空视为收费",
+        "本地 python -m http.server 启动后 Page2 路段弹窗保存/删除无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": "buildLinkPopupHtml/bindLinkPopupEvents 重写"
+    },
+    {
+      "id": "US-003",
+      "title": "右栏与导出禁行收费分列",
+      "description": "作为用户，我希望在道路基本信息中清楚区分禁行与收费两类措施，导出 CSV 时字段语义也分离，以便阅读与对接。",
+      "acceptanceCriteria": [
+        "renderRoadInfoSection 按 test_type 分块：车道管控显示「禁行措施」（禁行车道、开始时间、持续时间），不显示费率",
+        "收费评估显示「收费措施」（费率、开始时间、持续时间），不显示禁行车道",
+        "导出 link_measures.csv 每行仅填充与 test_type 相关列，另一类型列为空",
+        "本地 python -m http.server 启动后右栏与导出 CSV 无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": "renderRoadInfoSection 分块；linkMeasuresToCsv 按 test_type 分列"
+    },
+    {
+      "id": "US-004",
+      "title": "预测按钮入栏与 Page2 满屏无滚动",
+      "description": "作为演示人员，我希望预测入口固定在方案信息旁，且编辑页一屏展示完整，以便 1920×1080 演示不出现页面滚动条。",
+      "acceptanceCriteria": [
+        "view-create 下「预测」按钮位于方案基本信息 section 内 #planInfoDl 下方；移除右下角 #mapPredictBar 在 create 模式的展示",
+        "body.view-create 设置 height:100vh; overflow:hidden；map-layout 用 flex 填满顶栏下剩余高度，html/body 无纵向滚动条",
+        "右栏内容过多时仅右栏内部 overflow-y:auto；列表页底栏行为不变",
+        "预测进行中按钮禁用显示「预测中…」，overlay 仍覆盖地图区",
+        "本地 python -m http.server 启动后 1920×1080 Page2 布局无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": "预测/绘制按钮移入 plan-section；flex 满屏布局"
+    },
+    {
+      "id": "US-005",
+      "title": "绘制评估区域框选路网",
+      "description": "作为交通分析师，我希望在预测前用矩形框选需要关注的路网范围，以便结果页聚焦展示，而仿真仍使用全路网结果。",
+      "acceptanceCriteria": [
+        "方案基本信息区新增「绘制评估区域」按钮 #btnDrawEvalArea；点击后进入框选模式，可在 #mapOverview 拖拽 axis-aligned 矩形",
+        "框选完成：计算折线与矩形相交或顶点在矩形内的路段，高亮预览；内存保存 evalBbox {xmin,ymin,xmax,ymax}",
+        "方案栏只读项「评估范围」：未框选显示「未绘制」；已框选显示宽×高与命中路段数",
+        "再次点击清除旧矩形可重框；Esc 取消框选模式；框选模式禁用路段弹窗",
+        "未框选时点击预测 Toast 提示须先绘制评估区域并阻塞跳转",
+        "评估区域不写 CSV/localStorage",
+        "本地 python -m http.server 启动后框选交互无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": "map-overview.js startBBoxSelection/setEvalAreaHighlight"
+    },
+    {
+      "id": "US-006",
+      "title": "预测跳转携带 eval_bbox 与结果页过滤",
+      "description": "作为用户，我希望点击预测后结果页只展示框选范围内的路网，同时速度/指标仍来自全量仿真文件。",
+      "acceptanceCriteria": [
+        "runPredictionTest 使用当前编辑 simu_no（非写死 showcase）；跳转 index.html?simu_no=N&eval_bbox=xmin,ymin,xmax,ymax（encodeURIComponent，坐标约 1 位小数）",
+        "map-results.js 解析 eval_bbox；集中 getDisplayLinks() 或等价单点过滤；仅绘制命中路段",
+        "仍加载全量 link_results_{N}.csv；点击/折线图/事故传播限定在子集路段",
+        "无 eval_bbox 时行为与现网一致（全路网绘制，静默兼容旧链接）",
+        "结果页可只读展示评估范围尺寸",
+        "本地 python -m http.server 启动后 Page2→index.html 链路无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "getDisplayLinks + eval_bbox URL；副标题展示范围"
+    },
+    {
+      "id": "US-007",
+      "title": "旧 link_measures CSV 导入兼容",
+      "description": "作为维护人员，我希望旧版 link_measures.csv 仍可导入编辑，避免演示数据中断。",
+      "acceptanceCriteria": [
+        "parseLinkMeasuresRow 兼容 is_prohibited/has_congestion_fee 旧列；有 prohibited_lanes 或 fee_amount 时正确回显弹窗",
+        "旧数据时间为空时弹窗显示空，保存前须用户补填 start_time 与 duration",
+        "导出新 CSV 仅含新 schema 列（start_time、duration），不含 is_prohibited、has_congestion_fee",
+        "本地 python -m http.server 启动后导入旧 data/link_measures.csv 无控制台报错"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": "normalizeLinkMeasure/parseLinkMeasuresCsv 兼容旧列"
+    }
+  ]
+}
