@@ -1,0 +1,124 @@
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/new-plan-modal-v2",
+  "description": "新建方案弹窗改造：测试类型分流、日期工作日/周末、天气上传、路段编辑互斥",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "弹窗新增测试类型并必填",
+      "description": "作为分析师，我希望在创建方案时选择「车道管控」或「收费评估」，以便后续路段编辑不会混用两种措施。",
+      "acceptanceCriteria": [
+        "#modalNew 首项为「测试类型」下拉：车道管控(lane_control)、收费评估(toll_assessment)，必填",
+        "未选测试类型时点击「创建」阻止提交并提示",
+        "创建成功后 plan.test_type 正确；plan_type 映射 lane_control→event_impact、toll_assessment→congestion_pricing",
+        "弹窗标题保持「新建事件方案」",
+        "本地 python -m http.server 启动后 plans.html 无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "inputTestType 首项；createPlanFromForm 校验并映射 plan_type"
+    },
+    {
+      "id": "US-002",
+      "title": "移除弹窗时间字段",
+      "description": "作为分析师，我希望新建弹窗不再填写时间，本迭代也不在数据中写入时段。",
+      "acceptanceCriteria": [
+        "移除 #inputEventTime 及弹窗「时间」表单项",
+        "仅填名称、日期、测试类型可成功创建，不要求 event_time",
+        "新建方案 plan.event_time 为空；路段弹窗无时段输入；不新增 link_measures.measure_time",
+        "formatUpdatedAt 无时间时使用统一占位（如 00:00）",
+        "本地 python -m http.server 启动后创建方案流程无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": "移除时间输入；event_time 留空；formatUpdatedAt 默认 00:00"
+    },
+    {
+      "id": "US-003",
+      "title": "日期推导工作日/周末",
+      "description": "作为数据工程师，我希望方案日期自动标识工作日或周末，以便仿真数据按日型选取。",
+      "acceptanceCriteria": [
+        "实现 deriveDayType：周一至五→weekday，周六日→weekend",
+        "2026-05-27 创建方案 day_type=weekday；周六日创建为 weekend",
+        "导出 plans.csv 含 day_type 列；旧 CSV 无该列时由 event_date 回算或默认 weekday",
+        "本地 python -m http.server 启动后导出 CSV 无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": "deriveDayType + dayTypeHint + normalizePlan 回算"
+    },
+    {
+      "id": "US-004",
+      "title": "天气默认或上传任意 CSV",
+      "description": "作为分析师，我希望使用系统默认天气或上传任意 .csv 文件，而不是从固定下拉中选择。",
+      "acceptanceCriteria": [
+        "取消天气下拉；提供「默认天气数据」与上传 .csv 二选一 UI",
+        "接受任意 .csv 扩展名文件，仅保存文件名到 weather_file，不校验列格式",
+        "weather_source 为 default 或 csv；切回默认时清除上传引用",
+        "导出 plans.csv 含 weather_source 与 weather_file（如有）",
+        "本地 python -m http.server 启动后上传与切换天气模式无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": "weatherSource 单选 + weatherFileInput；localStorage pp803-weather-files-v1"
+    },
+    {
+      "id": "US-005",
+      "title": "未创建方案时禁止编辑路段",
+      "description": "作为分析师，我希望必须先创建方案才能配置路段，避免未落库数据丢失或类型不明。",
+      "acceptanceCriteria": [
+        "mapEditingSimuNo 为 null 时点击路段不打开措施弹窗，Toast「请先创建方案后再配置路段措施」",
+        "创建后 mapEditingSimuNo 有值时可正常打开路段弹窗",
+        "创建前不向 pendingLinkMeasures 写入",
+        "本地 python -m http.server 启动后新建流程无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": "openLinkMeasurePopup 拦截；upsertMeasure 需 simu_no"
+    },
+    {
+      "id": "US-006",
+      "title": "路段弹窗按测试类型仅展示一种措施",
+      "description": "作为分析师，我希望路段编辑界面只出现与方案测试类型一致的字段，以免误配另一种措施。",
+      "acceptanceCriteria": [
+        "test_type=lane_control 时路段弹窗仅禁行相关字段，无拥堵费与时段输入",
+        "test_type=toll_assessment 时路段弹窗仅收费相关字段，无禁行与时段输入",
+        "保存车道管控时 has_congestion_fee=0；保存收费评估时 is_prohibited=0 且 prohibited_lanes 为空",
+        "buildLinkPopupHtml 按 test_type 生成 HTML；从 mapEditingSimuNo 对应方案读取 test_type",
+        "本地 python -m http.server 启动后路段保存无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "buildLinkPopupHtml/bindLinkPopupEvents 按 getEditingTestType 分流"
+    },
+    {
+      "id": "US-007",
+      "title": "数据层与 CSV 导入导出",
+      "description": "作为数据工程师，我希望新字段进入 plans.csv 导入导出链路，以便演示数据可迁移。",
+      "acceptanceCriteria": [
+        "plans.csv 导出含 test_type、day_type、weather_source、weather_file（如有）",
+        "旧版 plans.csv 无新列加载不报错，缺省 test_type=lane_control、weather_source=default",
+        "更新 normalizePlan、parsePlansCsv、plansToCsv；不扩展 link_measures 时段列",
+        "更新 docs/DATA_CSV.md §6",
+        "本地 python -m http.server 启动后导入导出无控制台报错"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": "PLANS_EXPORT_COLUMNS 扩展；DATA_CSV §6 更新"
+    },
+    {
+      "id": "US-008",
+      "title": "列表与信息面板展示适配",
+      "description": "作为分析师，我希望在列表和信息栏看到测试类型与工作日/周末信息。",
+      "acceptanceCriteria": [
+        "列表「方案类型」列可区分车道管控/收费评估文案",
+        "#linkInfoPanel 展示 day_type 中文（工作日/周末）与天气来源摘要",
+        "列表「天气」列：default 显示「默认」；csv 显示「自定义」或文件名缩写",
+        "本地 python -m http.server 启动后列表与信息面板无控制台报错"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": "renderTable formatTestTypeLabel/formatWeatherColumn；renderPlanInfoSection"
+    }
+  ]
+}

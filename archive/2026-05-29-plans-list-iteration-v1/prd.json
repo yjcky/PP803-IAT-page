@@ -1,0 +1,97 @@
+{
+  "project": "PP803-IAT-page",
+  "branchName": "ralph/plans-list-iteration-v1",
+  "description": "方案列表页 Page 1 第一次迭代：英文标题、三快捷入口、Tab 筛选与搜索",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "页面标题仅显示 Interactive Traffic Assessment Tool",
+      "description": "作为演示观众，我希望在 Page 1 看到英文产品名，以便与对外品牌一致。",
+      "acceptanceCriteria": [
+        "plans.html 中 CONFIG.breadcrumbTitle 与 <title> 均设为 Interactive Traffic Assessment Tool",
+        "renderBreadcrumb() 仅渲染上述单行标题，无 > 分隔符、无中文「事件预测」或其他副标题",
+        "body.view-create 新建方案视图下顶栏标题区仍仅显示 Interactive Traffic Assessment Tool",
+        "本地 python -m http.server 启动后打开 plans.html 无控制台报错"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "「现在开始」三功能块布局",
+      "description": "作为分析师，我希望在列表页顶部看到三个并列入口，以便区分「新建方案」与未来「评价 / 看板」能力。",
+      "acceptanceCriteria": [
+        "替换原「新建方案」单卡片为「现在开始」区块，含三个横排卡片：新建项目方案、评价体系、测试看板",
+        "1920×1080 视口下三卡片横向排列、间距合理，不挤压下方 Tab 与表格",
+        "点击「新建项目方案」行为与改版前点击 + 新建方案完全一致（弹窗或进入 view-create）",
+        "#btnNewPlan 事件绑定保持不变或等价迁移至新卡片",
+        "本地 python -m http.server 启动后 plans.html 列表视图无控制台报错"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "评价体系与测试看板占位",
+      "description": "作为产品负责人，我希望预留两个入口但不实现业务，以便后续迭代接入而不改布局。",
+      "acceptanceCriteria": [
+        "点击「评价体系」或「测试看板」显示 Toast「功能开发中，敬请期待」，不跳转、不进入新建流程",
+        "占位卡片 cursor:pointer，悬停有轻微边框或阴影反馈，不使用 disabled 灰化",
+        "调用现有 showToast()，不新增 HTML 页面或路由",
+        "本地 python -m http.server 启动后点击两占位卡片无控制台报错"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "Tab 调整为最新 / 全部 / 车道管控",
+      "description": "作为分析师，我希望按不同维度浏览方案，尤其是单独查看含车道禁行措施的方案。",
+      "acceptanceCriteria": [
+        "Tab 显示「最新方案」「全部方案」「车道管控」，data-tab 为 latest | all | lane_control，默认 latest",
+        "最新方案：updated_at 降序最多 10 条（CONFIG.LATEST_LIMIT=10）",
+        "全部方案：展示 allPlans 全部记录，按 updated_at 降序",
+        "实现 planHasLaneControl(simuNo)：link_measures 中 is_prohibited 为真或 prohibited_lanes 非空；仅拥堵费无禁行的方案不出现",
+        "车道管控 Tab 仅展示满足上述规则的计划，按 updated_at 降序",
+        "本地 python -m http.server 启动后切换三个 Tab 无控制台报错"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "搜索框（序号 / 方案名称 / 创建人）",
+      "description": "作为管理员，我希望用单一搜索框快速定位方案，以便在方案较多时提高效率。",
+      "acceptanceCriteria": [
+        "Tab 行右侧增加搜索框，placeholder「请输入序号/方案名称/创建人搜索」",
+        "新增 searchQuery 状态；input 事件 + 约 150ms debounce；先 Tab 筛选再搜索过滤（OR：序号精确、simu_no 精确、name/creator 子串，不区分大小写）",
+        "切换 Tab 时保留搜索关键词并重新过滤",
+        "无匹配时显示「未找到匹配方案」，与「暂无方案」区分",
+        "Tab 行 flex 布局：左侧 Tabs、右侧搜索框（含放大镜图标）",
+        "本地 python -m http.server 启动后输入搜索与切换 Tab 无控制台报错"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "空态与回归测试",
+      "description": "作为测试人员，我希望各筛选组合有空态提示，且原有打开/删除能力不退化。",
+      "acceptanceCriteria": [
+        "车道管控 Tab 无禁行方案时显示车道管控相关空态文案",
+        "搜索无结果、全部无数据等场景 #emptyState 文案按 activeTab 与 searchQuery 动态生成",
+        "底栏打开、行内查看/删除、导出 CSV、localStorage 读写行为与迭代前一致",
+        "status=tested 方案点击打开仍跳转 index.html?simu_no={n}",
+        "本地 python -m http.server 启动后 plans.html 完整回归无控制台报错"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": ""
+    }
+  ]
+}

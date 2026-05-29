@@ -224,8 +224,8 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | `updated_at` | 字符串 | 是 | 更新时间，`YYYY-MM-DD HH:mm` |
 | `simu_no` | 整数 | 是 | **关联键**：对应 `link_measures.simu_no`、`scenarios.SIMU_NO` |
 | `result_file` | 字符串 | 是 | 冗余存储结果文件名，便于列表页校验 |
-| `test_type` | 枚举 | 否 | `lane_control`（车道管控）/ `toll_assessment`（收费评估）；缺省时由 `plan_type` 推断 |
-| `day_type` | 枚举 | 否 | `weekday`（工作日）/ `weekend`（周末）；缺省时由 `event_date` 推导 |
+| `test_type` | 枚举/中文 | 否 | `lane_control`/`车道管控`（车道管控）或 `toll_assessment`/`收费评估`（收费评估）；缺省时由 `plan_type` 推断 |
+| `day_type` | 枚举/中文 | 否 | `weekday`/`工作日` 或 `weekend`/`周末`；缺省时由 `event_date` 推导 |
 | `weather_source` | 枚举 | 否 | `default`（默认天气）/ `csv`（上传 CSV）；缺省 `default` |
 | `weather_file` | 字符串 | 否 | 上传的天气 CSV 文件名；`weather_source=csv` 时有值 |
 | `weather` | 字符串 | 否 | 兼容字段：`default` 或 `csv` |
@@ -238,7 +238,7 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 
 ```csv
 plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file,test_type,day_type,weather_source,weather_file,weather,event_date,event_time
-P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv,lane_control,weekday,default,,default,2024-06-01,
+P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,超级管理员,2024-06-01 09:30,1,link_results_1.csv,车道管控,工作日,default,,默认天气数据,2024-06-01,
 ```
 
 ### 6.3 界面映射
@@ -298,7 +298,7 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 | `prohibited_lanes` | 字符串 | 否 | 禁行车道号（车道管控方案填写，如 `2`）；无措施时为空 |
 | `fee_amount` | 数值 | 否 | 费用金额（收费评估方案填写）；无措施时为空 |
 | `start_time` | 字符串 | 否 | 措施开始时间，`HH:mm`（如 `07:30`） |
-| `duration` | 整数 | 否 | 持续时长，单位为 **15 分钟**（如 `4` = 1 小时） |
+| `duration` | 整数 | 否 | 持续时长，单位为 **分钟**（如 `60` = 1 小时） |
 | `RESULT_FILE` | 字符串 | 是 | 措施实施后仿真结果文件，如 `link_results_1.csv`；与 `plans.result_file`、`scenarios.RESULT_FILE` 语义一致 |
 
 > **已废弃列**（导入旧文件时仍可读）：`is_prohibited`、`has_congestion_fee`。导出新文件不再包含这两列；是否禁行/收费由 `prohibited_lanes` / `fee_amount` 是否非空推断。
@@ -317,7 +317,7 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 | 禁行车道（下拉 1–3） | `prohibited_lanes` | 按关闭车道号 |
 | 费用是多少 | `fee_amount` | `FEE_RATE` |
 | 开始时间 | `start_time` | `TIMEINT`（后续） |
-| 持续时间（15 分钟/步） | `duration` | — |
+| 持续时间（分钟） | `duration` | — |
 
 **唯一性约定（页面逻辑）**：同一 `simu_no` + `link_id` 仅保留一条，保存时覆盖该路段配置。
 
@@ -325,8 +325,8 @@ P001,PIE多车事故-早高峰,event_impact,Singapore-3M-Baseline,2024,tested,�
 
 ```csv
 simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE
-1,12001,2,,07:30,4,link_results_1.csv
-1,12005,,3.5,08:00,8,link_results_1.csv
+1,12001,2,,07:30,60,link_results_1.csv
+1,12005,,3.5,08:00,120,link_results_1.csv
 ```
 
 ---

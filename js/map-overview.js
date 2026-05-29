@@ -377,8 +377,8 @@
     const popup = L.popup({
       className: "link-measure-popup",
       closeButton: false,
-      maxWidth: 340,
-      minWidth: 280
+      maxWidth: 360,
+      minWidth: 300
     })
       .setLatLng(latLng)
       .setContent(html);

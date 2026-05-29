@@ -102,6 +102,8 @@
   let mapSyncLock = false;
   let evalBbox = null;
   let displayLinkIdSet = null;
+  let evalBboxLayerPlan = null;
+  let evalBboxLayerBaseline = null;
 
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -237,6 +239,10 @@
     return false;
   }
 
+  function isLinkInEvalArea(linkId) {
+    return !displayLinkIdSet || displayLinkIdSet.has(linkId);
+  }
+
   function getEvalBboxFromUrl() {
     const raw = new URLSearchParams(global.location.search).get("eval_bbox");
     if (!raw) return null;
@@ -245,9 +251,28 @@
     return { xmin: parts[0], ymin: parts[1], xmax: parts[2], ymax: parts[3] };
   }
 
-  function getDisplayLinks() {
-    if (!displayLinkIdSet) return baseLinks;
-    return baseLinks.filter((l) => displayLinkIdSet.has(l.link_id));
+  function evalBboxLatLngBounds() {
+    if (!evalBbox) return null;
+    return L.latLngBounds(
+      [evalBbox.ymin, evalBbox.xmin],
+      [evalBbox.ymax, evalBbox.xmax]
+    );
+  }
+
+  function renderEvalBboxOverlay(layer) {
+    if (!layer) return;
+    layer.clearLayers();
+    if (!evalBbox) return;
+    const bounds = evalBboxLatLngBounds();
+    if (!bounds) return;
+    L.rectangle(bounds, {
+      color: "#1890ff",
+      weight: 2,
+      dashArray: "7 5",
+      fillColor: "#1890ff",
+      fillOpacity: 0.07,
+      interactive: false
+    }).addTo(layer);
   }
 
   function normalizeMeasureRow(row) {
@@ -865,7 +890,9 @@
   function collectMetricValues(byLink, metric) {
     const values = [];
     Object.keys(byLink).forEach((id) => {
-      const v = getMetricValue(getLinkMetrics(byLink, parseInt(id, 10)), metric);
+      const linkId = parseInt(id, 10);
+      if (!isLinkInEvalArea(linkId)) return;
+      const v = getMetricValue(getLinkMetrics(byLink, linkId), metric);
       if (v != null && !isNaN(v)) values.push(v);
     });
     return values;
@@ -977,6 +1004,9 @@
   }
 
   function styleForLink(linkId, dataSource) {
+    if (!isLinkInEvalArea(linkId)) {
+      return { color: "#c5c5c5", weight: 2, opacity: 0.7 };
+    }
     const src = dataSource === "baseline" ? baselineByLink : planByLink;
     const items =
       dataSource === "baseline" ? activeLegendItemsBaseline : activeLegendItemsPlan;
@@ -1028,7 +1058,8 @@
   function getProhibitedIncidentLinks() {
     return linkMeasures
       .filter((m) => m.simu_no === simuNo && m.is_prohibited)
-      .map((m) => m.link_id);
+      .map((m) => m.link_id)
+      .filter((id) => isLinkInEvalArea(id));
   }
 
   function buildIncidentSpeedIndex(rows) {
@@ -1345,7 +1376,7 @@
     Object.keys(polylineMap).forEach((id) => {
       const pl = polylineMap[id];
       const s = styleForLink(parseInt(id, 10), dataSource);
-      pl.setStyle({ color: s.color, weight: s.weight });
+      pl.setStyle({ color: s.color, weight: s.weight, opacity: s.opacity != null ? s.opacity : 1 });
     });
   }
 
@@ -1362,17 +1393,21 @@
   function drawLinksOnLayer(linkLayer, polylineMap, dataSource, map, side) {
     return new Promise((resolve) => {
       let index = 0;
-      const links = getDisplayLinks();
-      const total = links.length;
+      const total = baseLinks.length;
       function batch() {
         const end = Math.min(index + BATCH_SIZE, total);
         for (; index < end; index++) {
-          const link = links[index];
+          const link = baseLinks[index];
           const latLngs = link.coords.map((p) => [p[1], p[0]]);
           const style = styleForLink(link.link_id, dataSource);
-          const pl = L.polyline(latLngs, style);
+          const pl = L.polyline(latLngs, {
+            color: style.color,
+            weight: style.weight,
+            opacity: style.opacity != null ? style.opacity : 1
+          });
           pl.linkId = link.link_id;
           pl.on("click", (e) => {
+            if (!isLinkInEvalArea(link.link_id)) return;
             L.DomEvent.stopPropagation(e);
             const popupSide =
               side === "baseline" ? "baseline" : "plan";
@@ -1475,6 +1510,7 @@
       .filter((m) => m.simu_no === simuNo)
       .map(normalizeMeasureRow)
       .filter((m) => m.is_prohibited || m.has_congestion_fee)
+      .filter((m) => isLinkInEvalArea(m.link_id))
       .forEach((m) => {
         const latLng = getLatLngForLink(m.link_id);
         if (!latLng) {
@@ -1519,18 +1555,21 @@
       wheelDebounceTime: 30
     });
     const linkLayer = L.layerGroup().addTo(map);
+    const evalBboxLayer = L.layerGroup().addTo(map);
     const markerLayer = L.layerGroup().addTo(map);
-    return { map, linkLayer, markerLayer };
+    return { map, linkLayer, evalBboxLayer, markerLayer };
   }
 
   async function initSingleMap() {
     const el = document.getElementById("mapPlan");
-    const { map, linkLayer, markerLayer } = createMap(el);
+    const { map, linkLayer, evalBboxLayer, markerLayer } = createMap(el);
     mapPlan = map;
     layerPlan = linkLayer;
+    evalBboxLayerPlan = evalBboxLayer;
     markerPlan = markerLayer;
     polylinePlan = {};
     await drawLinksOnLayer(linkLayer, polylinePlan, "plan", map, "plan");
+    renderEvalBboxOverlay(evalBboxLayerPlan);
     renderMeasureMarkers(markerPlan, mapPlan);
     if (boundsLatLng) map.fitBounds(boundsLatLng);
     scheduleMapResize();
@@ -1588,6 +1627,8 @@
     mapPlan = plan.map;
     layerBaseline = base.linkLayer;
     layerPlan = plan.linkLayer;
+    evalBboxLayerBaseline = base.evalBboxLayer;
+    evalBboxLayerPlan = plan.evalBboxLayer;
     markerPlan = plan.markerLayer;
     markerBaseline = base.markerLayer;
     polylineBaseline = {};
@@ -1596,6 +1637,8 @@
       drawLinksOnLayer(layerBaseline, polylineBaseline, "baseline", mapBaseline, "baseline"),
       drawLinksOnLayer(layerPlan, polylinePlan, "plan", mapPlan, "plan")
     ]);
+    renderEvalBboxOverlay(evalBboxLayerBaseline);
+    renderEvalBboxOverlay(evalBboxLayerPlan);
     renderMeasureMarkers(markerPlan, mapPlan);
     bindCompareMapSync();
     if (boundsLatLng) {
@@ -1616,6 +1659,7 @@
     });
     mapPlan = mapBaseline = null;
     layerPlan = layerBaseline = markerPlan = markerBaseline = null;
+    evalBboxLayerPlan = evalBboxLayerBaseline = null;
     polylinePlan = {};
     polylineBaseline = {};
   }
@@ -1821,10 +1865,8 @@
         : null;
     resolvePlanEventTime();
 
-    const allCoords = getDisplayLinks().flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
-    boundsLatLng = allCoords.length ? L.latLngBounds(allCoords) : L.latLngBounds(
-      baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]))
-    );
+    const allCoords = baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
+    boundsLatLng = L.latLngBounds(allCoords);
 
     document.getElementById("loadingBox").hidden = true;
     document.getElementById("mapStage").hidden = false;

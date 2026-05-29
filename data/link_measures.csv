@@ -1,6 +1,6 @@
-simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE
-1,1,2,,07:30,4,link_results_1.csv
-1,2,,3.5,08:00,8,link_results_1.csv
-15,11086,2,,07:30,4,link_results_15.csv
-15,392,2,,07:30,4,link_results_15.csv
-15,1047,,5.0,08:00,8,link_results_15.csv
+﻿simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE
+1,1,2,,07:30,60,link_results_1.csv
+1,2,,3.5,08:00,,link_results_1.csv
+15,11086,2,,07:30,60,link_results_15.csv
+15,392,2,,07:30,60,link_results_15.csv
+15,1047,,5.0,08:00,,link_results_15.csv

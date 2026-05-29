@@ -400,59 +400,105 @@
       border-radius: 4px;
     }
     .link-measure-popup .leaflet-popup-content-wrapper {
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 0;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
       overflow: visible;
     }
-    .link-measure-popup .leaflet-popup-content { margin: 14px 16px; min-width: 260px; }
+    .link-measure-popup .leaflet-popup-content { margin: 0; min-width: 300px; }
     .link-measure-popup .leaflet-popup-tip { background: #fff; }
     .link-measure-popup a.leaflet-popup-close-button { display: none !important; }
+    .link-popup-inner { padding: 22px 24px 20px; }
     .link-popup-header {
       position: relative;
-      margin-bottom: 12px;
-      padding-right: 28px;
+      margin-bottom: 0;
+      padding: 0 32px 16px 0;
+      border-bottom: 1px solid #f0f0f0;
     }
-    .link-popup-header h4 { font-size: 14px; margin: 0; line-height: 1.4; }
+    .link-popup-header h4 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0;
+      line-height: 1.5;
+      color: #262626;
+    }
     .link-popup-close {
       position: absolute;
-      top: -2px;
-      right: 0;
-      width: 24px;
-      height: 24px;
+      top: -4px;
+      right: -4px;
+      width: 28px;
+      height: 28px;
       border: none;
       background: transparent;
-      font-size: 18px;
-      line-height: 24px;
-      color: #999;
+      font-size: 20px;
+      line-height: 28px;
+      color: #bfbfbf;
       cursor: pointer;
-      border-radius: 4px;
+      border-radius: 6px;
       padding: 0;
     }
-    .link-popup-close:hover { color: #333; background: #f5f5f5; }
-    .link-popup-row { margin-bottom: 10px; font-size: 13px; }
-    .link-popup-row label { display: block; color: #666; margin-bottom: 4px; }
+    .link-popup-close:hover { color: #595959; background: #f5f5f5; }
+    .link-popup-body {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding-top: 18px;
+    }
+    .link-popup-row { margin: 0; font-size: 13px; }
+    .link-popup-row label {
+      display: block;
+      color: #8c8c8c;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 500;
+    }
     .link-popup-radio { display: flex; gap: 12px; }
     .link-popup-radio label { display: inline-flex; align-items: center; gap: 4px; color: #333; margin: 0; cursor: pointer; }
     .link-popup-row input[type="number"],
     .link-popup-row input[type="text"],
     .link-popup-row input[type="time"],
     .link-popup-row select {
-      width: 100%; padding: 6px 8px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 13px;
-      background: #fff; color: #333;
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #e8e8e8;
+      border-radius: 6px;
+      font-size: 14px;
+      background: #fff;
+      color: #262626;
       box-sizing: border-box;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
-    .link-popup-hint { font-size: 12px; color: #999; margin-top: 4px; }
+    .link-popup-row input:focus,
+    .link-popup-row select:focus {
+      outline: none;
+      border-color: #1890ff;
+      box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.12);
+    }
     body.view-create.map-bbox-drawing #mapOverview { cursor: crosshair; }
     .link-popup-row input:disabled {
-      background: #f5f5f5; color: #999; cursor: not-allowed;
+      background: #fafafa; color: #bfbfbf; cursor: not-allowed;
     }
     .link-popup-row input:not(:disabled) {
       pointer-events: auto;
     }
-    .link-popup-actions { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
-    .link-popup-actions .btn-save { background: #1890ff; color: #fff; border: none; padding: 6px 16px; border-radius: 4px; cursor: pointer; }
-    .link-popup-actions .btn-del { background: #ff4d4f; color: #fff; border: none; padding: 6px 16px; border-radius: 4px; cursor: pointer; }
+    .link-popup-actions {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid #f0f0f0;
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+    }
+    .link-popup-actions .btn-save {
+      background: #1890ff; color: #fff; border: none;
+      padding: 8px 22px; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    .link-popup-actions .btn-save:hover { background: #40a9ff; }
+    .link-popup-actions .btn-del {
+      background: #fff; color: #ff4d4f; border: 1px solid #ffccc7;
+      padding: 8px 22px; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    .link-popup-actions .btn-del:hover { background: #fff1f0; border-color: #ffa39e; }
     .link-measure-marker {
       background: transparent;
       border: none;
@@ -647,7 +693,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
-  <script src="js/map-overview.js?v=20260529a"></script>
+  <script src="js/map-overview.js?v=20260529b"></script>
   <script>
     const CONFIG = {
       DATA_PATH: "data/plans.csv",
@@ -759,10 +805,36 @@
       return s;
     }
 
+    function planToExportRow(plan) {
+      const p = normalizePlan(plan);
+      const weatherLabel = p.weather_source === "csv"
+        ? (p.weather_file || "上传 CSV")
+        : (p.weather && p.weather !== "default" && p.weather !== "csv" ? p.weather : "默认天气数据");
+      return {
+        plan_id: p.plan_id,
+        name: p.name,
+        plan_type: p.plan_type,
+        base_plan_name: p.base_plan_name,
+        test_year: p.test_year,
+        status: p.status,
+        creator: p.creator,
+        updated_at: p.updated_at || "",
+        simu_no: p.simu_no,
+        result_file: p.result_file,
+        test_type: TEST_TYPE_MAP[p.test_type] || TEST_TYPE_MAP.lane_control,
+        day_type: DAY_TYPE_LABEL[p.day_type] || DAY_TYPE_LABEL.weekday,
+        weather_source: p.weather_source || "default",
+        weather_file: p.weather_file || "",
+        weather: weatherLabel,
+        event_date: p.event_date || "",
+        event_time: p.event_time || ""
+      };
+    }
+
     function plansToCsv(plans) {
       const header = PLANS_EXPORT_COLUMNS.join(",");
       const rows = plans.map((p) =>
-        PLANS_EXPORT_COLUMNS.map((col) => csvEscapeCell(p[col])).join(",")
+        PLANS_EXPORT_COLUMNS.map((col) => csvEscapeCell(planToExportRow(p)[col])).join(",")
       );
       return [header, ...rows].join("\r\n");
     }
@@ -903,11 +975,18 @@
     }
 
     function inferTestType(row) {
-      if (row.test_type === "lane_control" || row.test_type === "toll_assessment") {
-        return row.test_type;
-      }
+      const raw = String(row.test_type || "").trim();
+      if (raw === "收费评估" || raw === "toll_assessment") return "toll_assessment";
+      if (raw === "车道管控" || raw === "lane_control") return "lane_control";
       if (row.plan_type === "congestion_pricing") return "toll_assessment";
       return "lane_control";
+    }
+
+    function normalizeDayType(val, eventDate) {
+      const v = String(val || "").trim();
+      if (v === "weekend" || v === "周末") return "weekend";
+      if (v === "weekday" || v === "工作日") return "weekday";
+      return deriveDayType(eventDate);
     }
 
     function formatTestTypeLabel(plan) {
@@ -1005,9 +1084,7 @@
     function normalizePlan(row) {
       const testType = inferTestType(row);
       const eventDate = row.event_date || "";
-      const dayType = row.day_type === "weekend" || row.day_type === "weekday"
-        ? row.day_type
-        : deriveDayType(eventDate);
+      const dayType = normalizeDayType(row.day_type, eventDate);
       let weatherSource = row.weather_source === "csv" ? "csv" : "default";
       if (!row.weather_source && row.weather_file) weatherSource = "csv";
       const plan = {
@@ -1173,11 +1250,28 @@
 
     function formatDurationLabel(duration) {
       if (duration === "" || duration == null) return "—";
-      const d = Number(duration);
-      if (isNaN(d) || d < 1) return "—";
-      const mins = d * 15;
-      if (mins % 60 === 0) return `${d}×15分钟（${mins / 60}小时）`;
-      return `${d}×15分钟（${mins}分钟）`;
+      const mins = Number(duration);
+      if (isNaN(mins) || mins < 1) return "—";
+      return minutesToDurationTime(mins);
+    }
+
+    function minutesToDurationTime(mins) {
+      const m = Number(mins);
+      if (isNaN(m) || m < 1) return "";
+      const h = Math.floor(m / 60);
+      const min = m % 60;
+      return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+    }
+
+    function durationTimeToMinutes(timeStr) {
+      if (!timeStr) return NaN;
+      const parts = timeStr.split(":");
+      if (parts.length < 2) return NaN;
+      const h = parseInt(parts[0], 10);
+      const min = parseInt(parts[1], 10);
+      if (isNaN(h) || isNaN(min) || h < 0 || min < 0) return NaN;
+      const total = h * 60 + min;
+      return total < 1 ? NaN : total;
     }
 
     function formatEvalAreaLabel() {
@@ -1284,8 +1378,7 @@
           <div class="info-subsection-title">收费措施</div>
           ${[
             ["费率", formatCongestionFeeRate(measure)],
-            ["开始时间", measure.start_time || "—"],
-            ["持续时间", formatDurationLabel(measure.duration)]
+            ["开始时间", measure.start_time || "—"]
           ].map(([k, v]) => renderInfoRow(k, v)).join("")}`;
       }
       roadDl.innerHTML = baseRows.map(([k, v]) => renderInfoRow(k, v)).join("") + measureHtml;
@@ -1487,18 +1580,19 @@
       return html;
     }
 
-    function buildTimeFieldsHtml(measure) {
+    function buildTimeFieldsHtml(measure, testType) {
       const startVal = measure.start_time || "";
-      const durVal = measure.duration !== "" && measure.duration != null ? String(measure.duration) : "";
-      return `
+      const startRow = `
           <div class="link-popup-row">
             <label>开始时间</label>
-            <input type="time" class="pop-start-time" value="${escapeHtml(startVal)}" step="900" />
-          </div>
+            <input type="time" class="pop-start-time" value="${escapeHtml(startVal)}" step="60" />
+          </div>`;
+      if (testType !== "lane_control") return startRow;
+      const durVal = minutesToDurationTime(measure.duration);
+      return startRow + `
           <div class="link-popup-row">
-            <label>持续时间（15 分钟/步）</label>
-            <input type="number" class="pop-duration" min="1" step="1" value="${escapeHtml(durVal)}" />
-            <p class="link-popup-hint">例如 4 表示 1 小时</p>
+            <label>持续时间</label>
+            <input type="time" class="pop-duration-time" value="${escapeHtml(durVal)}" step="60" />
           </div>`;
     }
 
@@ -1508,7 +1602,7 @@
       const testType = getEditingTestType();
       const laneVal = measure.prohibited_lanes || "";
       const feeVal = measure.fee_amount !== "" ? measure.fee_amount : "";
-      const timeFields = buildTimeFieldsHtml(measure);
+      const timeFields = buildTimeFieldsHtml(measure, testType);
       const laneBlock = testType === "lane_control" ? `
           <div class="link-popup-row" id="popLaneRow">
             <label>禁行车道</label>
@@ -1516,8 +1610,8 @@
           </div>` : "";
       const feeBlock = testType === "toll_assessment" ? `
           <div class="link-popup-row" id="popFeeRow">
-            <label>费用是多少</label>
-            <input type="number" class="pop-fee-amount" min="0" step="0.1" value="${feeVal}" />
+            <label>费用金额</label>
+            <input type="number" class="pop-fee-amount" min="0" step="0.1" placeholder="请输入金额" value="${feeVal}" />
           </div>` : "";
       return `
         <div class="link-popup-inner" data-link-id="${link ? link.link_id : ""}" data-numlanes="${lanes}" data-test-type="${testType}">
@@ -1525,9 +1619,11 @@
             <h4>${escapeHtml(title)}</h4>
             <button type="button" class="link-popup-close" title="关闭" aria-label="关闭">×</button>
           </div>
-          ${laneBlock}
-          ${feeBlock}
-          ${timeFields}
+          <div class="link-popup-body">
+            ${laneBlock}
+            ${feeBlock}
+            ${timeFields}
+          </div>
           <div class="link-popup-actions">
             <button type="button" class="btn-save" id="popBtnSave">保存</button>
             <button type="button" class="btn-del" id="popBtnDelete">删除</button>
@@ -1535,12 +1631,15 @@
         </div>`;
     }
 
-    function readPopupTimeFields(inner) {
+    function readPopupTimeFields(inner, testType) {
       const startEl = inner.querySelector(".pop-start-time");
-      const durEl = inner.querySelector(".pop-duration");
+      const durEl = inner.querySelector(".pop-duration-time");
       const start_time = startEl ? startEl.value.trim() : "";
-      const durationRaw = durEl ? parseInt(durEl.value, 10) : NaN;
-      return { start_time, duration: durationRaw };
+      if (testType !== "lane_control") {
+        return { start_time, duration: "" };
+      }
+      const duration = durEl ? durationTimeToMinutes(durEl.value.trim()) : NaN;
+      return { start_time, duration };
     }
 
     function bindLinkPopupEvents(linkId, link, popupRoot) {
@@ -1565,13 +1664,13 @@
 
       btnSave.addEventListener("click", (e) => {
         e.stopPropagation();
-        const { start_time, duration } = readPopupTimeFields(inner);
+        const { start_time, duration } = readPopupTimeFields(inner, testType);
         if (!start_time) {
           showToast("请填写开始时间");
           return;
         }
-        if (isNaN(duration) || duration < 1) {
-          showToast("持续时间须为不小于 1 的整数（15 分钟/步）");
+        if (testType === "lane_control" && (isNaN(duration) || duration < 1)) {
+          showToast("请填写有效的持续时间（时:分）");
           return;
         }
         let measure;
@@ -1604,7 +1703,7 @@
             prohibited_lanes: "",
             fee_amount: feeAmount,
             start_time,
-            duration
+            duration: ""
           };
         }
         linkPopupSaveCommitted = true;
@@ -2294,8 +2393,8 @@
       try {
         const cached = loadDataFromStorage();
         if (cached && cached.plans.length > 0) {
-          allPlans = cached.plans;
-          allLinkMeasures = cached.linkMeasures;
+          allPlans = cached.plans.map(normalizePlan);
+          allLinkMeasures = (cached.linkMeasures || []).map(normalizeLinkMeasureRow);
         } else {
           const data = await loadDataFromCsv();
           allPlans = data.plans;
