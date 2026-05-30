@@ -11,7 +11,10 @@
   const FALLBACK_RESULT_CSV = "link_results_1.csv";
   const BATCH_SIZE = 200;
   /** 结果 CSV/脚本版本，变更后递增以绕过浏览器缓存 */
-  const DATA_CACHE_VERSION = "20260526";
+  const DATA_CACHE_VERSION = "20260530";
+  const SLOTS_PER_DAY = 96;
+  const SLOT_SECONDS = 900;
+  const DEFAULT_SLOT = 32;
 
   const METRIC_LABELS = {
     volume: "流量",
@@ -42,11 +45,12 @@
       ]
     },
     delay: {
-      title: "相对延误",
+      title: "延误 (s)",
       items: [
-        { label: "<70%", color: "#00aa00", min: -Infinity, max: 70 },
-        { label: "70–85%", color: "#cccc00", min: 70, max: 85 },
-        { label: "≥85%", color: "#cc0000", min: 85, max: Infinity }
+        { label: "<30s", color: "#00aa00", min: -Infinity, max: 30 },
+        { label: "30–60s", color: "#cccc00", min: 30, max: 60 },
+        { label: "60–120s", color: "#ff8800", min: 60, max: 120 },
+        { label: "≥120s", color: "#cc0000", min: 120, max: Infinity }
       ]
     },
     volume: {
@@ -66,11 +70,11 @@
   let planByLink = {};
   let linkMeasures = [];
   let currentMetric = "speed";
-  let viewMode = "single";
+  let disturbanceMode = false;
   let baselineRowsAll = [];
   let planRowsAll = [];
   let sortedTimeints = [];
-  let currentHour = 8;
+  let currentSlot = DEFAULT_SLOT;
   let timeSeriesChart = null;
   let selectedChartLinkId = null;
   let selectedIncidentLinkId = null;
@@ -81,8 +85,11 @@
   let planEventTimeIsDefault = false;
   let incidentSelectBound = false;
   let chartScrubberBound = false;
-  let hourlyCacheBaseline = {};
-  let hourlyCachePlan = {};
+  let incidentShadeEndMin = 60;
+  let incidentWindowMin = -60;
+  let incidentWindowMax = 120;
+  let slotCacheBaseline = {};
+  let slotCachePlan = {};
   /** 当前时刻/指标下的动态图例区间（着色与左下角图例共用） */
   let activeLegendItems = LEGEND_CONFIG.speed.items;
   let activeLegendItemsPlan = LEGEND_CONFIG.speed.items;
@@ -167,10 +174,10 @@
       const t = normTimeint(getRowField(row, "TIMEINT"));
       if (t) tints.add(t);
     });
-    if (tints.size < 24) {
+    if (tints.size < SLOTS_PER_DAY) {
       throw new Error(
-        `${label} 仅含 ${tints.size} 个 TIMEINT，需要 24 小时数据。` +
-          "请运行 scripts/gen_link_results_timeseries.py --baseline --force 后强制刷新页面（Ctrl+F5）。"
+        `${label} 仅含 ${tints.size} 个 TIMEINT，需要 ${SLOTS_PER_DAY} 步（15min）数据。` +
+          "请运行 python3 scripts/gen_link_results_timeseries.py --baseline --force 后强制刷新页面（Ctrl+F5）。"
       );
     }
   }
@@ -314,15 +321,34 @@
     return !isNaN(last) && last > 0 ? last : 1;
   }
 
+  function slotToTimeint(slot) {
+    const start = slot * SLOT_SECONDS;
+    return `${start}-${start + SLOT_SECONDS}`;
+  }
+
+  function slotFromTimeint(timeint) {
+    const m = String(timeint).match(/^(\d+)-/);
+    if (!m) return 0;
+    return Math.min(SLOTS_PER_DAY - 1, Math.max(0, Math.floor(parseInt(m[1], 10) / SLOT_SECONDS)));
+  }
+
+  /** @deprecated use slotToTimeint */
   function timeintFromHour(h) {
-    const start = h * 3600;
-    return `${start}-${start + 3600}`;
+    return slotToTimeint(Math.min(SLOTS_PER_DAY - 1, Math.max(0, h * 4)));
   }
 
   function hourFromTimeint(timeint) {
-    const m = String(timeint).match(/^(\d+)-/);
-    if (!m) return 0;
-    return Math.min(23, Math.max(0, Math.floor(parseInt(m[1], 10) / 3600)));
+    return slotFromTimeint(timeint);
+  }
+
+  function formatSlotLabel(slot) {
+    const h = Math.floor(slot / 4);
+    const m = (slot % 4) * 15;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  function formatHourLabel(h) {
+    return formatSlotLabel(h);
   }
 
   function parseSortedTimeints(rows) {
@@ -331,7 +357,7 @@
       const t = normTimeint(getRowField(row, "TIMEINT"));
       if (t) set.add(t);
     });
-    return Array.from(set).sort((a, b) => hourFromTimeint(a) - hourFromTimeint(b));
+    return Array.from(set).sort((a, b) => slotFromTimeint(a) - slotFromTimeint(b));
   }
 
   function normTimeint(t) {
@@ -340,10 +366,10 @@
 
   function getCurrentTimeint() {
     if (sortedTimeints.length === 0) return null;
-    const want = timeintFromHour(currentHour);
+    const want = slotToTimeint(currentSlot);
     const normalized = sortedTimeints.map(normTimeint);
     if (normalized.includes(want)) return want;
-    return normalized[currentHour] || normalized[0];
+    return normalized[currentSlot] || normalized[0];
   }
 
   function aggregateResults(rows, timeintFilter) {
@@ -415,20 +441,20 @@
       console.error(
         "当前时刻无匹配结果行",
         tint,
-        "hour",
-        currentHour,
+        "slot",
+        currentSlot,
         "样例 TIMEINT",
         getRowField(planRowsAll[0], "TIMEINT")
       );
     }
   }
 
-  function buildHourlySeriesForLink(linkId, rows) {
+  function buildSlotSeriesForLink(linkId, rows) {
     const series = { volume: [], speed: [], delay: [] };
-    for (let h = 0; h < 24; h++) {
+    for (let slot = 0; slot < SLOTS_PER_DAY; slot++) {
       const tint = sortedTimeints.length
-        ? normTimeint(sortedTimeints[h]) || timeintFromHour(h)
-        : timeintFromHour(h);
+        ? normTimeint(sortedTimeints[slot]) || slotToTimeint(slot)
+        : slotToTimeint(slot);
       const agg = aggregateResults(rows, tint);
       const m = agg[linkId];
       series.volume.push(m && m.volume != null ? m.volume : null);
@@ -438,46 +464,55 @@
     return series;
   }
 
-  function getHourlySeries(linkId, source) {
-    const cache = source === "baseline" ? hourlyCacheBaseline : hourlyCachePlan;
+  function buildHourlySeriesForLink(linkId, rows) {
+    return buildSlotSeriesForLink(linkId, rows);
+  }
+
+  function getSlotSeries(linkId, source) {
+    const cache = source === "baseline" ? slotCacheBaseline : slotCachePlan;
     const rows = source === "baseline" ? baselineRowsAll : planRowsAll;
-    if (!cache[linkId]) cache[linkId] = buildHourlySeriesForLink(linkId, rows);
+    if (!cache[linkId]) cache[linkId] = buildSlotSeriesForLink(linkId, rows);
     return cache[linkId];
   }
 
-  function formatHourLabel(h) {
-    return `${String(h).padStart(2, "0")}:00`;
+  function getHourlySeries(linkId, source) {
+    return getSlotSeries(linkId, source);
+  }
+
+  function updateSlotUi() {
+    /* 时刻由路段时序图 scrubber / 点击驱动，无工具栏滑块 */
   }
 
   function updateHourUi() {
-    const slider = document.getElementById("hourSlider");
-    const label = document.getElementById("hourLabel");
-    if (slider) {
-      slider.value = String(currentHour);
-      slider.setAttribute("aria-valuenow", String(currentHour));
-    }
-    if (label) label.textContent = formatHourLabel(currentHour);
+    updateSlotUi();
   }
 
-  function hourAtChartPixel(chart, x) {
+  function slotAtChartPixel(chart, x) {
     const scale = chart.scales.x;
-    if (!scale) return currentHour;
+    if (!scale) return currentSlot;
     const v = scale.getValueForPixel(x);
     if (typeof v === "number" && !isNaN(v)) {
-      return Math.min(23, Math.max(0, Math.round(v)));
+      return Math.min(SLOTS_PER_DAY - 1, Math.max(0, Math.round(v)));
     }
     const s = String(v);
-    const fromLabel = parseInt(s.split(":")[0], 10);
-    if (!isNaN(fromLabel)) return Math.min(23, Math.max(0, fromLabel));
     const labels = chart.data.labels || [];
     const idx = labels.indexOf(s);
     if (idx >= 0) return idx;
-    return currentHour;
+    const hm = s.match(/^(\d{1,2}):(\d{2})$/);
+    if (hm) {
+      const slot = parseInt(hm[1], 10) * 4 + Math.round(parseInt(hm[2], 10) / 15);
+      return Math.min(SLOTS_PER_DAY - 1, Math.max(0, slot));
+    }
+    return currentSlot;
+  }
+
+  function hourAtChartPixel(chart, x) {
+    return slotAtChartPixel(chart, x);
   }
 
   function updateChartHourHighlight() {
     if (!timeSeriesChart) return;
-    const idx = currentHour;
+    const idx = currentSlot;
     timeSeriesChart.data.datasets.forEach((ds) => {
       ds.pointRadius = (ds.data || []).map((_, i) => (i === idx ? 5 : 0));
     });
@@ -502,7 +537,7 @@
     const canvas = chart.canvas;
     const wrapRect = wrap.getBoundingClientRect();
     const canvasRect = canvas.getBoundingClientRect();
-    const x = scaleX.getPixelForValue(formatHourLabel(currentHour));
+    const x = scaleX.getPixelForValue(formatSlotLabel(currentSlot));
     const left = x + (canvasRect.left - wrapRect.left);
 
     scrubber.style.left = `${left}px`;
@@ -512,7 +547,7 @@
     scrubber.setAttribute("aria-hidden", "false");
 
     const labelEl = scrubber.querySelector(".chart-time-scrubber__label");
-    if (labelEl) labelEl.textContent = formatHourLabel(currentHour);
+    if (labelEl) labelEl.textContent = formatSlotLabel(currentSlot);
   }
 
   function bindChartScrubberDrag() {
@@ -525,7 +560,7 @@
 
     let dragging = false;
 
-    const applyHourFromClientX = (clientX) => {
+    const applySlotFromClientX = (clientX) => {
       if (!timeSeriesChart) return;
       const canvas = timeSeriesChart.canvas;
       const rect = canvas.getBoundingClientRect();
@@ -537,7 +572,7 @@
         timeSeriesChart.chartArea.left,
         Math.min(timeSeriesChart.chartArea.right, x)
       );
-      setCurrentHour(hourAtChartPixel(timeSeriesChart, inX ? x : clampedX), {
+      setCurrentSlot(slotAtChartPixel(timeSeriesChart, inX ? x : clampedX), {
         chartOnly: true
       });
     };
@@ -563,17 +598,17 @@
 
     handle.addEventListener("keydown", (e) => {
       if (!timeSeriesChart) return;
-      let nh = currentHour;
-      if (e.key === "ArrowLeft") nh = Math.max(0, currentHour - 1);
-      else if (e.key === "ArrowRight") nh = Math.min(23, currentHour + 1);
+      let ns = currentSlot;
+      if (e.key === "ArrowLeft") ns = Math.max(0, currentSlot - 1);
+      else if (e.key === "ArrowRight") ns = Math.min(SLOTS_PER_DAY - 1, currentSlot + 1);
       else return;
       e.preventDefault();
-      setCurrentHour(nh);
+      setCurrentSlot(ns);
     });
 
     const moveDrag = (e) => {
       if (!dragging) return;
-      applyHourFromClientX(e.clientX);
+      applySlotFromClientX(e.clientX);
     };
 
     global.addEventListener("mousemove", moveDrag);
@@ -589,12 +624,12 @@
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const lineX = timeSeriesChart.scales.x.getPixelForValue(
-        formatHourLabel(currentHour)
+        formatSlotLabel(currentSlot)
       );
       if (Math.abs(x - lineX) > 14) return;
       dragging = true;
       wrap.classList.add("is-scrubbing");
-      applyHourFromClientX(e.clientX);
+      applySlotFromClientX(e.clientX);
       e.preventDefault();
     });
 
@@ -608,13 +643,13 @@
     );
   }
 
-  function setCurrentHour(h, options) {
+  function setCurrentSlot(slot, options) {
     const opts = options || {};
-    const nh = Math.min(23, Math.max(0, parseInt(h, 10) || 0));
-    const hourChanged = currentHour !== nh;
-    currentHour = nh;
-    updateHourUi();
-    if (hourChanged) {
+    const ns = Math.min(SLOTS_PER_DAY - 1, Math.max(0, parseInt(slot, 10) || 0));
+    const slotChanged = currentSlot !== ns;
+    currentSlot = ns;
+    updateSlotUi();
+    if (slotChanged) {
       rebuildLinkMetrics();
       refreshMapStyles();
     }
@@ -626,12 +661,27 @@
     }
   }
 
+  function setCurrentHour(h, options) {
+    setCurrentSlot(h, options);
+  }
+
+  function getSlotFromUrl() {
+    const params = new URLSearchParams(global.location.search);
+    const rawSlot = params.get("slot");
+    if (rawSlot != null && rawSlot !== "") {
+      const n = parseInt(rawSlot, 10);
+      if (!isNaN(n) && n >= 0 && n < SLOTS_PER_DAY) return n;
+    }
+    const rawHour = params.get("hour");
+    if (rawHour != null && rawHour !== "") {
+      const h = parseInt(rawHour, 10);
+      if (!isNaN(h) && h >= 0 && h <= 23) return Math.min(SLOTS_PER_DAY - 1, h * 4);
+    }
+    return DEFAULT_SLOT;
+  }
+
   function getHourFromUrl() {
-    const raw = new URLSearchParams(global.location.search).get("hour");
-    if (raw == null || raw === "") return 8;
-    const n = parseInt(raw, 10);
-    if (isNaN(n) || n < 0 || n > 23) return 8;
-    return n;
+    return getSlotFromUrl();
   }
 
   /** 释放 canvas 上已注册的 Chart.js 实例（避免「Canvas is already in use」） */
@@ -696,7 +746,7 @@
     }
 
     const link = baseLinks.find((l) => l.link_id === selectedChartLinkId);
-    const labels = Array.from({ length: 24 }, (_, i) => formatHourLabel(i));
+    const labels = Array.from({ length: SLOTS_PER_DAY }, (_, i) => formatSlotLabel(i));
     const baseS = getHourlySeries(selectedChartLinkId, "baseline");
     const planS = getHourlySeries(selectedChartLinkId, "plan");
 
@@ -708,94 +758,52 @@
       titleEl.hidden = false;
     }
 
+    const metric = currentMetric;
+    const metricLabel = METRIC_LABELS[metric];
+    const baseArr = baseS ? baseS[metric] : [];
+    const planArr = planS ? planS[metric] : [];
     const datasets = [];
-    if (viewMode === "compare" && baseS) {
+
+    if (disturbanceMode) {
+      const delta = planArr.map((v, i) => {
+        const b = baseArr[i];
+        if (v == null || b == null || isNaN(v) || isNaN(b)) return null;
+        return v - b;
+      });
+      datasets.push({
+        label: `${metricLabel}扰动 Δ`,
+        data: delta,
+        borderColor: "#1565c0",
+        backgroundColor: "transparent",
+        yAxisID: "yMain",
+        tension: 0.25,
+        pointRadius: 0
+      });
+    } else if (baseS && planS) {
       datasets.push(
         {
-          label: "基准流量",
-          data: baseS.volume,
-          borderColor: "#9b59d4",
-          backgroundColor: "transparent",
-          yAxisID: "yVolume",
-          tension: 0.25,
-          pointRadius: 0
-        },
-        {
-          label: "方案流量",
-          data: planS ? planS.volume : [],
-          borderColor: "#6a1b9a",
-          backgroundColor: "transparent",
-          yAxisID: "yVolume",
-          tension: 0.25,
-          pointRadius: 0
-        },
-        {
-          label: "基准速度",
-          data: baseS.speed,
-          borderColor: "#e57373",
+          label: `基准${metricLabel}`,
+          data: baseArr,
+          borderColor: "#78909c",
           borderDash: [4, 4],
-          yAxisID: "ySpeed",
+          backgroundColor: "transparent",
+          yAxisID: "yMain",
           tension: 0.25,
           pointRadius: 0
         },
         {
-          label: "方案速度",
-          data: planS ? planS.speed : [],
-          borderColor: "#c62828",
-          yAxisID: "ySpeed",
+          label: `方案${metricLabel}`,
+          data: planArr,
+          borderColor: metric === "speed" ? "#c62828" : metric === "volume" ? "#6a1b9a" : "#ef6c00",
+          backgroundColor: "transparent",
+          yAxisID: "yMain",
           tension: 0.25,
           pointRadius: 0
-        },
-        {
-          label: "基准延误",
-          data: baseS.delay,
-          borderColor: "#ffb74d",
-          borderDash: [6, 4],
-          yAxisID: "yDelay",
-          tension: 0.25,
-          pointRadius: 0
-        },
-        {
-          label: "方案延误",
-          data: planS ? planS.delay : [],
-          borderColor: "#ef6c00",
-          borderDash: [2, 2],
-          yAxisID: "yDelay",
-          tension: 0.25,
-          pointRadius: 0
-        }
-      );
-    } else if (planS) {
-      datasets.push(
-        {
-          label: "流量",
-          data: planS.volume,
-          borderColor: "#2e7d32",
-          yAxisID: "yVolume",
-          tension: 0.25,
-          pointRadius: 1
-        },
-        {
-          label: "速度",
-          data: planS.speed,
-          borderColor: "#c62828",
-          yAxisID: "ySpeed",
-          tension: 0.25,
-          pointRadius: 1
-        },
-        {
-          label: "延误",
-          data: planS.delay,
-          borderColor: "#ef6c00",
-          borderDash: [6, 4],
-          yAxisID: "yDelay",
-          tension: 0.25,
-          pointRadius: 1
         }
       );
     }
 
-    const idx = currentHour;
+    const idx = currentSlot;
     datasets.forEach((ds) => {
       ds.pointRadius = (ds.data || []).map((_, i) => (i === idx ? 5 : 0));
       ds.pointHoverRadius = 6;
@@ -819,23 +827,14 @@
           legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } }
         },
         scales: {
-          x: { title: { display: true, text: "时刻" } },
-          yVolume: {
+          x: { title: { display: true, text: "时刻（15min）" } },
+          yMain: {
             type: "linear",
             position: "left",
-            title: { display: true, text: "流量" }
-          },
-          ySpeed: {
-            type: "linear",
-            position: "right",
-            title: { display: true, text: "速度" },
-            grid: { drawOnChartArea: false }
-          },
-          yDelay: {
-            type: "linear",
-            position: "right",
-            title: { display: true, text: "延误 %" },
-            grid: { drawOnChartArea: false }
+            title: {
+              display: true,
+              text: disturbanceMode ? `${metricLabel}扰动 Δ` : metricLabel
+            }
           }
         },
         onResize: () => positionChartScrubber()
@@ -843,6 +842,11 @@
     });
 
     bindChartScrubberDrag();
+    if (canvas) {
+      canvas.onclick = (e) => {
+        applySlotFromClientX(e.clientX);
+      };
+    }
     requestAnimationFrame(() => {
       positionChartScrubber();
       updateChartHourHighlight();
@@ -851,8 +855,8 @@
 
   function selectLinkForChart(linkId) {
     if (selectedChartLinkId !== linkId) {
-      hourlyCacheBaseline = {};
-      hourlyCachePlan = {};
+      slotCacheBaseline = {};
+      slotCachePlan = {};
     }
     selectedChartLinkId = linkId;
     renderTimeSeriesChart();
@@ -870,16 +874,7 @@
   }
 
   function bindTimeToolbar() {
-    const slider = document.getElementById("hourSlider");
-    if (!slider) return;
-    slider.addEventListener("input", () => {
-      const h = parseInt(slider.value, 10);
-      if (timeSeriesChart && selectedChartLinkId != null) {
-        setCurrentHour(h, { chartOnly: true });
-      } else {
-        setCurrentHour(h);
-      }
-    });
+    /* 已移除工具栏时刻条 */
   }
 
   function getMetricValue(metrics, metric) {
@@ -926,14 +921,14 @@
       const b1 = quantile(values, 0.33);
       const b2 = quantile(values, 0.66);
       return [
-        { label: `<${b1.toFixed(1)}%`, color: "#00aa00", min: -Infinity, max: b1 },
+        { label: `<${b1.toFixed(0)}s`, color: "#00aa00", min: -Infinity, max: b1 },
         {
-          label: `${b1.toFixed(1)}–${b2.toFixed(1)}%`,
+          label: `${b1.toFixed(0)}–${b2.toFixed(0)}s`,
           color: "#cccc00",
           min: b1,
           max: b2
         },
-        { label: `≥${b2.toFixed(1)}%`, color: "#cc0000", min: b2, max: Infinity }
+        { label: `≥${b2.toFixed(0)}s`, color: "#cc0000", min: b2, max: Infinity }
       ];
     }
 
@@ -966,13 +961,63 @@
     return items;
   }
 
+  function computeDeltaLegendItems(metric) {
+    const values = [];
+    Object.keys(planByLink).forEach((id) => {
+      const linkId = parseInt(id, 10);
+      if (!isLinkInEvalArea(linkId)) return;
+      const p = getMetricValue(getLinkMetrics(planByLink, linkId), metric);
+      const b = getMetricValue(getLinkMetrics(baselineByLink, linkId), metric);
+      if (p != null && b != null && !isNaN(p) && !isNaN(b)) values.push(p - b);
+    });
+    values.sort((a, b) => a - b);
+    if (!values.length) return LEGEND_CONFIG[metric].items;
+    const colors = ["#00aa00", "#88cc00", "#cccc00", "#ff8800", "#cc0000"];
+    const cuts = [
+      quantile(values, 0.1),
+      quantile(values, 0.3),
+      quantile(values, 0.5),
+      quantile(values, 0.7),
+      quantile(values, 0.9)
+    ];
+    const items = [];
+    for (let i = 0; i < 5; i++) {
+      const min = i === 0 ? -Infinity : cuts[i - 1];
+      const max = i === 4 ? Infinity : cuts[i];
+      const label =
+        i === 0
+          ? `<${cuts[0].toFixed(1)}`
+          : i === 4
+            ? `≥${cuts[3].toFixed(1)}`
+            : `${cuts[i - 1].toFixed(1)}–${cuts[i].toFixed(1)}`;
+      items.push({ label, color: colors[i], min, max: i === 4 ? Infinity : max });
+    }
+    items[0].max = cuts[0];
+    items[4].min = cuts[3];
+    items[4].label = `≥${cuts[3].toFixed(1)}`;
+    return items;
+  }
+
   function updateActiveLegend() {
+    if (disturbanceMode) {
+      activeLegendItems = computeDeltaLegendItems(currentMetric);
+      activeLegendItemsPlan = activeLegendItems;
+      activeLegendItemsBaseline = activeLegendItems;
+      return;
+    }
     activeLegendItemsPlan = computeDynamicLegendItems(planByLink, currentMetric);
     activeLegendItemsBaseline = computeDynamicLegendItems(
       baselineByLink,
       currentMetric
     );
     activeLegendItems = activeLegendItemsPlan;
+  }
+
+  function getLinkDeltaValue(linkId, metric) {
+    const p = getMetricValue(getLinkMetrics(planByLink, linkId), metric);
+    const b = getMetricValue(getLinkMetrics(baselineByLink, linkId), metric);
+    if (p == null || b == null || isNaN(p) || isNaN(b)) return null;
+    return p - b;
   }
 
   function styleForValue(value, metric, legendItems) {
@@ -1007,6 +1052,10 @@
     if (!isLinkInEvalArea(linkId)) {
       return { color: "#c5c5c5", weight: 2, opacity: 0.7 };
     }
+    if (disturbanceMode) {
+      const v = getLinkDeltaValue(linkId, currentMetric);
+      return styleForValue(v, currentMetric, activeLegendItems);
+    }
     const src = dataSource === "baseline" ? baselineByLink : planByLink;
     const items =
       dataSource === "baseline" ? activeLegendItemsBaseline : activeLegendItemsPlan;
@@ -1028,7 +1077,7 @@
       const yScale = scales.y;
       if (!ctx || !chartArea || !xScale || !yScale) return;
 
-      let xEnd = 60;
+      let xEnd = incidentShadeEndMin;
       const incidentDs = chart.data.datasets.find(
         (ds) => ds.label && String(ds.label).indexOf("事故") === 0
       );
@@ -1085,13 +1134,51 @@
     return incidentSpeedIndex.get(key) || [];
   }
 
+  function getMeasureForLink(linkId) {
+    return linkMeasures.find((m) => m.simu_no === simuNo && m.link_id === linkId);
+  }
+
+  function incidentDurationMinutes(linkId) {
+    const m = getMeasureForLink(linkId);
+    const d = m && m.duration ? parseInt(m.duration, 10) : NaN;
+    if (!isNaN(d) && d >= 1) return d;
+    return 60;
+  }
+
+  function resolveIncidentT0(linkId) {
+    const m = getMeasureForLink(linkId);
+    if (m && m.start_time) return String(m.start_time).trim();
+    if (planMeta && planMeta.event_time) return String(planMeta.event_time).trim();
+    return formatSlotLabel(currentSlot);
+  }
+
+  function shouldShowIncidentPanel() {
+    if (planMeta) {
+      if (planMeta.plan_type === "congestion_pricing") return false;
+      if (planMeta.test_type === "收费评估") return false;
+    }
+    return getProhibitedIncidentLinks().length > 0;
+  }
+
+  function updateIncidentPanelVisibility() {
+    const panel = document.getElementById("incidentPropagationPanel");
+    const dashboard = document.querySelector(".results-dashboard");
+    const show = shouldShowIncidentPanel();
+    if (panel) panel.hidden = !show;
+    if (dashboard) dashboard.classList.toggle("no-incident-panel", !show);
+    if (!show) {
+      selectedIncidentLinkId = null;
+      destroyIncidentPropagationChart();
+    }
+  }
+
   function resolvePlanEventTime() {
     if (planMeta && planMeta.event_time) {
       planEventTime = String(planMeta.event_time).trim();
       planEventTimeIsDefault = false;
       return;
     }
-    planEventTime = `${String(currentHour).padStart(2, "0")}:00`;
+    planEventTime = formatSlotLabel(currentSlot);
     planEventTimeIsDefault = true;
   }
 
@@ -1160,12 +1247,21 @@
             baseLinks,
             nodeToLinks
           )
-        : { leftLinkId: null, topLinkId: null };
+        : {};
+
+    const durationMin = incidentDurationMinutes(selectedIncidentLinkId);
+    incidentShadeEndMin = durationMin;
+    incidentWindowMin = -60;
+    incidentWindowMax = durationMin + 60;
+    const t0Label = resolveIncidentT0(selectedIncidentLinkId);
 
     const datasets = [];
     const warnings = [];
+    const usedLinks = new Set();
 
-    function addSeries(linkId, role, label, color, dashed) {
+    function addSeries(linkId, role, label, color, borderDash) {
+      if (linkId == null || usedLinks.has(linkId)) return;
+      usedLinks.add(linkId);
       const pts = getIncidentSeries(simuNo, linkId, role);
       if (!pts.length) {
         warnings.push(`L${linkId} 无数据`);
@@ -1173,11 +1269,11 @@
       }
       datasets.push({
         label,
-        data: pts,
+        data: pts.filter((p) => p.x >= incidentWindowMin && p.x <= incidentWindowMax),
         borderColor: color,
         backgroundColor: color,
-        borderWidth: dashed ? 2 : 2.5,
-        borderDash: dashed ? [6, 4] : [],
+        borderWidth: 2,
+        borderDash: borderDash || [],
         pointRadius: 0,
         tension: 0.25,
         parsing: false
@@ -1189,51 +1285,43 @@
       "incident",
       `事故 ${selectedIncidentLinkId}`,
       "rgb(220, 53, 69)",
-      false
+      []
     );
-
-    if (
-      upstream.leftLinkId != null &&
-      upstream.leftLinkId !== upstream.topLinkId
-    ) {
-      addSeries(
-        upstream.leftLinkId,
-        "upstream_left",
-        `上游-左 ${upstream.leftLinkId}`,
-        "rgb(54, 162, 235)",
-        true
-      );
-    } else if (upstream.leftLinkId != null) {
-      addSeries(
-        upstream.leftLinkId,
-        "upstream_left",
-        `上游 ${upstream.leftLinkId}`,
-        "rgb(54, 162, 235)",
-        true
-      );
-    }
-
-    if (
-      upstream.topLinkId != null &&
-      upstream.topLinkId !== upstream.leftLinkId
-    ) {
-      addSeries(
-        upstream.topLinkId,
-        "upstream_top",
-        `上游-上 ${upstream.topLinkId}`,
-        "rgb(37, 99, 168)",
-        true
-      );
-    }
+    addSeries(
+      upstream.upperLeftLinkId,
+      "upstream_upper_left",
+      `上游-左上 ${upstream.upperLeftLinkId}`,
+      "rgb(54, 162, 235)",
+      [6, 4]
+    );
+    addSeries(
+      upstream.leftLinkId,
+      "upstream_left",
+      `上游-左 ${upstream.leftLinkId}`,
+      "rgb(37, 99, 168)",
+      [8, 4]
+    );
+    addSeries(
+      upstream.lowerLeftLinkId,
+      "upstream_lower_left",
+      `上游-左下 ${upstream.lowerLeftLinkId}`,
+      "rgb(100, 181, 246)",
+      [2, 3]
+    );
 
     panel.classList.add("has-chart");
     if (placeholder) placeholder.hidden = true;
     if (wrap) wrap.hidden = false;
-    if (footnote) footnote.hidden = false;
+    if (footnote) {
+      footnote.hidden = false;
+      footnote.textContent = `浅色区域：事故持续时间（${durationMin} 分钟）`;
+    }
     if (subtitle) {
       subtitle.hidden = false;
-      let sub = `${formatRoadName(link)} · 事故时刻 ${planEventTime}`;
-      if (planEventTimeIsDefault) sub += "（默认）";
+      let sub = `${formatRoadName(link)} · 事故时刻 ${t0Label}`;
+      if (!getMeasureForLink(selectedIncidentLinkId)?.start_time && planEventTimeIsDefault) {
+        sub += "（默认）";
+      }
       if (warnings.length) sub += ` · ${warnings.join("；")}`;
       subtitle.textContent = sub;
     }
@@ -1251,13 +1339,13 @@
         scales: {
           x: {
             type: "linear",
-            min: -180,
-            max: 180,
+            min: incidentWindowMin,
+            max: incidentWindowMax,
             title: {
               display: true,
               text: "相对事故发生时刻（分钟）"
             },
-            ticks: { stepSize: 60 }
+            ticks: { stepSize: 30 }
           },
           y: {
             title: { display: true, text: "速度 (km/h)" },
@@ -1282,7 +1370,7 @@
 
   function formatMetricDisplay(value, metric) {
     if (value == null || isNaN(value)) return "—";
-    if (metric === "delay") return `${value.toFixed(2)}%`;
+    if (metric === "delay") return `${value.toFixed(1)} s`;
     if (metric === "volume") return value.toFixed(0);
     return value.toFixed(2);
   }
@@ -1291,9 +1379,12 @@
     const el = document.getElementById(containerId);
     if (!el) return;
     const cfg = LEGEND_CONFIG[currentMetric];
+    const title = disturbanceMode
+      ? `${metricLabelForLegend()}扰动 Δ · ${formatSlotLabel(currentSlot)}`
+      : `${cfg.title} · ${formatSlotLabel(currentSlot)}`;
     const legendItems = items || activeLegendItems || cfg.items;
     el.innerHTML =
-      `<h4>${cfg.title} · ${formatHourLabel(currentHour)}</h4>` +
+      `<h4>${title}</h4>` +
       legendItems
         .map(
           (it) =>
@@ -1302,23 +1393,23 @@
         .join("");
   }
 
+  function metricLabelForLegend() {
+    return METRIC_LABELS[currentMetric];
+  }
+
   function updateAllLegends() {
-    if (viewMode === "compare") {
-      renderLegend("legendBaseline", activeLegendItemsBaseline);
-      renderLegend("legendPlan", activeLegendItemsPlan);
-    } else {
-      renderLegend("legendPlan");
-    }
+    renderLegend("legendPlan");
+  }
+
+  function updateDisturbanceButton() {
+    const btn = document.getElementById("btnCompare");
+    if (!btn) return;
+    btn.classList.toggle("active", disturbanceMode);
+    btn.setAttribute("aria-pressed", disturbanceMode ? "true" : "false");
   }
 
   function updateCompareButton() {
-    const btn = document.getElementById("btnCompare");
-    if (!btn) return;
-    const on = viewMode === "compare";
-    btn.classList.toggle("active", on);
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
-    const workspace = document.getElementById("mapWorkspace");
-    if (workspace) workspace.classList.toggle("is-compare", on);
+    updateDisturbanceButton();
   }
 
   function getLatLngForLink(linkId) {
@@ -1336,11 +1427,11 @@
     const label = METRIC_LABELS[currentMetric];
     const before = formatMetricDisplay(getMetricValue(base, currentMetric), currentMetric);
     const after = formatMetricDisplay(getMetricValue(plan, currentMetric), currentMetric);
-    let body = "";
-    if (side === "baseline") {
-      body = `<div>基准 ${label}：${before}</div>`;
-    } else {
-      body = `<div>实施前 ${label}：${before}</div><div>实施后 ${label}：${after}</div>`;
+    const delta = getLinkDeltaValue(linkId, currentMetric);
+    const deltaStr = formatMetricDisplay(delta, currentMetric);
+    let body = `<div>基准 ${label}：${before}</div><div>方案 ${label}：${after}</div>`;
+    if (disturbanceMode && delta != null) {
+      body += `<div>扰动 Δ：${deltaStr}</div>`;
     }
     return `<div class="popup-title">${formatRoadName(link)}</div>${body}`;
   }
@@ -1359,19 +1450,6 @@
       .openOn(map);
   }
 
-  function refreshPopupIfOpen() {
-    if (lastPopupLinkId == null) return;
-    const map =
-      lastPopupSide === "baseline"
-        ? mapBaseline
-        : viewMode === "compare"
-          ? mapPlan
-          : mapPlan;
-    if (!map) return;
-    const ll = getLatLngForLink(lastPopupLinkId);
-    if (ll) openPopupForLink(map, lastPopupLinkId, ll, lastPopupSide);
-  }
-
   function applyStylesToMap(polylineMap, dataSource) {
     Object.keys(polylineMap).forEach((id) => {
       const pl = polylineMap[id];
@@ -1380,12 +1458,15 @@
     });
   }
 
+  function refreshPopupIfOpen() {
+    if (lastPopupLinkId == null || !mapPlan) return;
+    const ll = getLatLngForLink(lastPopupLinkId);
+    if (ll) openPopupForLink(mapPlan, lastPopupLinkId, ll, "plan");
+  }
+
   function refreshMapStyles() {
     updateActiveLegend();
     applyStylesToMap(polylinePlan, "plan");
-    if (viewMode === "compare" && polylineBaseline) {
-      applyStylesToMap(polylineBaseline, "baseline");
-    }
     updateAllLegends();
     refreshPopupIfOpen();
   }
@@ -1575,84 +1656,6 @@
     scheduleMapResize();
   }
 
-  function syncMapView(source, target, animate) {
-    if (mapSyncLock || viewMode !== "compare" || !source || !target || source === target) {
-      return;
-    }
-    const center = source.getCenter();
-    const zoom = source.getZoom();
-    if (target.getZoom() === zoom && target.getCenter().distanceTo(center) < 0.5) return;
-    mapSyncLock = true;
-    target.setView(center, zoom, { animate: !!animate });
-    mapSyncLock = false;
-  }
-
-  /** 缩放过程中逐帧同步（与 Leaflet zoomanim 插帧一致） */
-  function syncZoomAnim(source, target, e) {
-    if (mapSyncLock || viewMode !== "compare" || !source || !target || !e) return;
-    mapSyncLock = true;
-    if (typeof target._animateToZoom === "function") {
-      target._animateToZoom(e.zoom, e.center, e);
-    } else {
-      target.setView(e.center, e.zoom, { animate: true });
-    }
-    mapSyncLock = false;
-  }
-
-  function bindCompareMapSync() {
-    if (!mapBaseline || !mapPlan) return;
-
-    function bindPair(source, target) {
-      source.on("zoomanim", (e) => syncZoomAnim(source, target, e));
-      source.on("move", () => {
-        if (mapSyncLock || source._animatingZoom) return;
-        syncMapView(source, target, false);
-      });
-      source.on("zoomend", () => {
-        if (mapSyncLock) return;
-        syncMapView(source, target, false);
-      });
-    }
-
-    bindPair(mapBaseline, mapPlan);
-    bindPair(mapPlan, mapBaseline);
-  }
-
-  async function initCompareMaps() {
-    const elBase = document.getElementById("mapBaseline");
-    const elPlan = document.getElementById("mapPlan");
-    const base = createMap(elBase);
-    const plan = createMap(elPlan);
-    mapBaseline = base.map;
-    mapPlan = plan.map;
-    layerBaseline = base.linkLayer;
-    layerPlan = plan.linkLayer;
-    evalBboxLayerBaseline = base.evalBboxLayer;
-    evalBboxLayerPlan = plan.evalBboxLayer;
-    markerPlan = plan.markerLayer;
-    markerBaseline = base.markerLayer;
-    polylineBaseline = {};
-    polylinePlan = {};
-    await Promise.all([
-      drawLinksOnLayer(layerBaseline, polylineBaseline, "baseline", mapBaseline, "baseline"),
-      drawLinksOnLayer(layerPlan, polylinePlan, "plan", mapPlan, "plan")
-    ]);
-    renderEvalBboxOverlay(evalBboxLayerBaseline);
-    renderEvalBboxOverlay(evalBboxLayerPlan);
-    renderMeasureMarkers(markerPlan, mapPlan);
-    bindCompareMapSync();
-    if (boundsLatLng) {
-      mapSyncLock = true;
-      mapBaseline.fitBounds(boundsLatLng);
-      mapPlan.setView(mapBaseline.getCenter(), mapBaseline.getZoom(), { animate: false });
-      mapSyncLock = false;
-    }
-    setTimeout(() => {
-      mapBaseline.invalidateSize();
-      mapPlan.invalidateSize();
-    }, 100);
-  }
-
   function destroyMaps() {
     [mapPlan, mapBaseline].forEach((m) => {
       if (m) m.remove();
@@ -1664,24 +1667,15 @@
     polylineBaseline = {};
   }
 
-  async function setViewMode(mode) {
-    viewMode = mode;
-    updateCompareButton();
+  async function setViewMode() {
+    updateDisturbanceButton();
     destroyTimeSeriesChart();
     destroyIncidentPropagationChart();
     destroyMaps();
-    if (mode === "compare") {
-      await initCompareMaps();
-    } else {
-      await initSingleMap();
-    }
+    await initSingleMap();
     refreshMapStyles();
-    if (selectedChartLinkId != null) {
-      renderTimeSeriesChart();
-    }
-    if (selectedIncidentLinkId != null) {
-      renderIncidentPropagationChart();
-    }
+    if (selectedChartLinkId != null) renderTimeSeriesChart();
+    if (selectedIncidentLinkId != null) renderIncidentPropagationChart();
     scheduleMapResize();
   }
 
@@ -1698,11 +1692,10 @@
     const btnCompare = document.getElementById("btnCompare");
     if (btnCompare) {
       btnCompare.addEventListener("click", () => {
-        const next = viewMode === "compare" ? "single" : "compare";
-        setViewMode(next).catch((err) => {
-          console.error(err);
-          alert(err.message);
-        });
+        disturbanceMode = !disturbanceMode;
+        updateDisturbanceButton();
+        refreshMapStyles();
+        renderTimeSeriesChart();
       });
     }
   }
@@ -1740,7 +1733,9 @@
           name: p.name || `方案 ${simu}`,
           result_file: p.result_file || FALLBACK_RESULT_CSV,
           event_time: p.event_time || "",
-          event_date: p.event_date || ""
+          event_date: p.event_date || "",
+          plan_type: p.plan_type || "",
+          test_type: p.test_type || ""
         };
       }
     }
@@ -1752,7 +1747,9 @@
       name: plan.name || `方案 ${simu}`,
       result_file: plan.result_file || FALLBACK_RESULT_CSV,
       event_time: plan.event_time || "",
-      event_date: plan.event_date || ""
+      event_date: plan.event_date || "",
+      plan_type: plan.plan_type || "",
+      test_type: plan.test_type || ""
     };
   }
 
@@ -1852,9 +1849,9 @@
     sortedTimeints = parseSortedTimeints(
       baselineRowsAll.length ? baselineRowsAll : planRowsAll
     );
-    currentHour = getHourFromUrl();
-    hourlyCacheBaseline = {};
-    hourlyCachePlan = {};
+    currentSlot = getSlotFromUrl();
+    slotCacheBaseline = {};
+    slotCachePlan = {};
     rebuildLinkMetrics();
 
     linkMeasures = measureRows;
@@ -1864,6 +1861,7 @@
         ? LinkTopology.buildNodeIndex(baseLinks)
         : null;
     resolvePlanEventTime();
+    updateIncidentPanelVisibility();
 
     const allCoords = baseLinks.flatMap((l) => l.coords.map((p) => [p[1], p[0]]));
     boundsLatLng = L.latLngBounds(allCoords);
@@ -1871,17 +1869,19 @@
     document.getElementById("loadingBox").hidden = true;
     document.getElementById("mapStage").hidden = false;
 
-    updateHourUi();
+    updateSlotUi();
     bindTimeToolbar();
     bindToolbar();
     bindIncidentSelect();
-    updateCompareButton();
-    await setViewMode("single");
-    const incidentLinks = getProhibitedIncidentLinks();
-    if (incidentLinks.length > 0) {
-      selectIncidentForPropagation(incidentLinks[0]);
-    } else {
-      updateIncidentSelect();
+    updateDisturbanceButton();
+    await setViewMode();
+    if (shouldShowIncidentPanel()) {
+      const incidentLinks = getProhibitedIncidentLinks();
+      if (incidentLinks.length > 0) {
+        selectIncidentForPropagation(incidentLinks[0]);
+      } else {
+        updateIncidentSelect();
+      }
     }
   }
 

@@ -20,7 +20,7 @@ def parse_delay(s):
 
 
 def fmt_delay(v):
-    return f"{max(0.0, min(v, 98.0)):.2f} %"
+    return f"{max(0.0, min(v, 7200.0)):.2f}"
 
 
 def load_network():
@@ -438,7 +438,7 @@ def generate_result(
 
             den = float(row["DENSITY(ALL)"] or 0) * den_f[lid]
             spd = float(row["SPEED(ALL)"] or 0) * spd_f[lid]
-            delv = parse_delay(row["DELAYREL(ALL)"]) or 0.5
+            delv = parse_delay(row["DELAYREL(ALL)"]) or 30.0
             delv = delv * delay_mul[lid] + delay_add[lid]
             volv = volv * vol_f[lid]
 

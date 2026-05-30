@@ -1,16 +1,11 @@
 ﻿plan_id,name,plan_type,base_plan_name,test_year,status,creator,updated_at,simu_no,result_file,test_type,day_type,weather_source,weather_file,weather,event_date,event_time
 P001,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,1,link_results_1.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P002,2,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,2,link_results_2.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P003,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,3,link_results_3.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
 P004,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,4,link_results_4.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P005,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,5,link_results_5.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P006,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,6,link_results_6.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P007,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,7,link_results_7.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P008,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,8,link_results_8.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P009,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,9,link_results_9.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
 P010,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,10,link_results_10.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
 P011,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,11,link_results_11.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
-P012,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,12,link_results_12.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
 P013,1,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-19 08:00,13,link_results_13.csv,车道管控,工作日,default,,晴天,2026-05-19,08:00
 P014,121,event_impact,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-22 08:00,14,link_results_14.csv,车道管控,工作日,default,,晴天,2026-05-22,08:00
 P015,CBD网格中心双点事故+拥堵费联动,event_impact,Singapore-3M-Baseline,2026,tested,超级管理员,2026-05-25 11:00,15,link_results_15.csv,车道管控,工作日,default,,晴天,2026-05-25,08:30
+P016,费率上涨,congestion_pricing,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-30 00:00,16,link_results_16.csv,收费评估,周末,default,,默认天气数据,2026-05-30,
+P017,2,congestion_pricing,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-30 00:00,17,link_results_17.csv,收费评估,周末,default,,默认天气数据,2026-05-30,
+P018,32,congestion_pricing,Singapore-3M-Baseline,2026,untested,超级管理员,2026-05-30 00:00,18,link_results_18.csv,收费评估,周末,default,,默认天气数据,2026-05-30,

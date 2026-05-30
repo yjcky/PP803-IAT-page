@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Road link upstream (left / top) detection for incident propagation."""
+"""Road link upstream (upper-left / left / lower-left) detection for incident propagation."""
 from __future__ import annotations
 
 import csv
@@ -62,7 +62,12 @@ def find_upstream_links(
         links, node_links = load_base_links()
     incident = links.get(incident_link_id)
     if not incident:
-        return {"leftLinkId": None, "topLinkId": None}
+        return {
+            "leftLinkId": None,
+            "topLinkId": None,
+            "upperLeftLinkId": None,
+            "lowerLeftLinkId": None,
+        }
 
     cx, cy = centroid(incident["coords"])
     adjacent: set[int] = set()
@@ -70,17 +75,32 @@ def find_upstream_links(
         adjacent |= node_links.get(node, set())
     adjacent.discard(incident_link_id)
 
-    left_id: int | None = None
-    top_id: int | None = None
-    left_dist = top_dist = float("inf")
-
+    left_candidates: list[tuple[int, float, float, float]] = []
     for lid in adjacent:
         other = links[lid]
         lx, ly = centroid(other["coords"])
+        if lx >= cx:
+            continue
         dist = (lx - cx) ** 2 + (ly - cy) ** 2
-        if lx < cx and dist < left_dist:
-            left_dist, left_id = dist, lid
-        if ly < cy and dist < top_dist:
-            top_dist, top_id = dist, lid
+        left_candidates.append((lid, lx, ly, dist))
 
-    return {"leftLinkId": left_id, "topLinkId": top_id}
+    upper_left: int | None = None
+    lower_left: int | None = None
+    left_id: int | None = None
+    upper_dist = lower_dist = mid_dist = float("inf")
+
+    for lid, _lx, ly, dist in left_candidates:
+        if ly < cy and dist < upper_dist:
+            upper_dist, upper_left = dist, lid
+        if ly > cy and dist < lower_dist:
+            lower_dist, lower_left = dist, lid
+        y_diff = abs(ly - cy)
+        if y_diff < mid_dist:
+            mid_dist, left_id = y_diff, lid
+
+    return {
+        "leftLinkId": left_id,
+        "topLinkId": upper_left,
+        "upperLeftLinkId": upper_left,
+        "lowerLeftLinkId": lower_left,
+    }

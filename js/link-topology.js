@@ -1,5 +1,5 @@
 /**
- * Upstream link detection (left / top neighbors) for incident propagation.
+ * Upstream link detection (upper-left / left / lower-left) for incident propagation.
  */
 (function (global) {
   function centroid(coords) {
@@ -27,7 +27,12 @@
   function findUpstreamLinks(incidentLinkId, baseLinks, nodeToLinks) {
     const incident = baseLinks.find((l) => l.link_id === incidentLinkId);
     if (!incident || !incident.coords || incident.coords.length < 2) {
-      return { leftLinkId: null, topLinkId: null };
+      return {
+        leftLinkId: null,
+        topLinkId: null,
+        upperLeftLinkId: null,
+        lowerLeftLinkId: null
+      };
     }
     const index = nodeToLinks || buildNodeIndex(baseLinks);
     const c = centroid(incident.coords);
@@ -38,27 +43,45 @@
     });
     adjacent.delete(incidentLinkId);
 
-    let leftLinkId = null;
-    let topLinkId = null;
-    let leftDist = Infinity;
-    let topDist = Infinity;
-
+    const leftCandidates = [];
     adjacent.forEach((lid) => {
       const other = baseLinks.find((l) => l.link_id === lid);
       if (!other || !other.coords || !other.coords.length) return;
       const oc = centroid(other.coords);
+      if (oc.x >= c.x) return;
       const dist = (oc.x - c.x) ** 2 + (oc.y - c.y) ** 2;
-      if (oc.x < c.x && dist < leftDist) {
-        leftDist = dist;
-        leftLinkId = lid;
+      leftCandidates.push({ lid, oc, dist });
+    });
+
+    let upperLeftLinkId = null;
+    let lowerLeftLinkId = null;
+    let leftLinkId = null;
+    let upperDist = Infinity;
+    let lowerDist = Infinity;
+    let midDist = Infinity;
+
+    leftCandidates.forEach(({ lid, oc, dist }) => {
+      if (oc.y < c.y && dist < upperDist) {
+        upperDist = dist;
+        upperLeftLinkId = lid;
       }
-      if (oc.y < c.y && dist < topDist) {
-        topDist = dist;
-        topLinkId = lid;
+      if (oc.y > c.y && dist < lowerDist) {
+        lowerDist = dist;
+        lowerLeftLinkId = lid;
+      }
+      const yDiff = Math.abs(oc.y - c.y);
+      if (yDiff < midDist) {
+        midDist = yDiff;
+        leftLinkId = lid;
       }
     });
 
-    return { leftLinkId, topLinkId };
+    return {
+      leftLinkId,
+      topLinkId: upperLeftLinkId,
+      upperLeftLinkId,
+      lowerLeftLinkId
+    };
   }
 
   global.LinkTopology = {

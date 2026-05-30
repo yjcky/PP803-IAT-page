@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>预测结果 - 路网对比</title>
+  <title>预测结果 - 路网态势</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/results-map.css?v=20260528f" />
+  <link rel="stylesheet" href="css/results-map.css?v=20260530" />
 </head>
 <body>
   <header class="page-header">
@@ -31,40 +31,24 @@
             <button type="button" class="metric-btn active" data-metric="speed" title="速度">速度</button>
             <button type="button" class="metric-btn" data-metric="delay" title="延误">延误</button>
           </div>
-          <div class="time-toolbar" id="timeToolbar">
-            <label for="hourSlider" class="time-label">时刻</label>
-            <input
-              type="range"
-              id="hourSlider"
-              min="0"
-              max="23"
-              value="8"
-              step="1"
-              aria-valuemin="0"
-              aria-valuemax="23"
-              aria-valuenow="8"
-              aria-label="选择小时"
-            />
-            <span id="hourLabel" class="hour-label">08:00</span>
-          </div>
           <button
             type="button"
             class="compare-btn"
             id="btnCompare"
-            title="左右分屏对比基准与事故模型"
+            title="切换方案减基准的扰动着色"
             aria-pressed="false"
-          >对比</button>
+          >交通扰动</button>
         </div>
       </header>
       <div class="panel-card__body panel-card__body--map">
         <div class="map-workspace" id="mapWorkspace">
-          <div class="map-panel map-panel-baseline" id="panelBaseline">
+          <div class="map-panel map-panel-baseline" id="panelBaseline" hidden>
             <span class="map-badge">基准模型</span>
             <div id="mapBaseline" class="map-container"></div>
             <div class="map-legend" id="legendBaseline"></div>
           </div>
-          <div class="map-panel map-panel-plan" id="panelPlan">
-            <span class="map-badge" id="planBadge">事故模型</span>
+          <div class="map-panel map-panel-plan map-panel-single" id="panelPlan">
+            <span class="map-badge" id="planBadge">交通方案</span>
             <div id="mapPlan" class="map-container"></div>
             <div class="map-legend" id="legendPlan"></div>
           </div>
@@ -82,7 +66,7 @@
         <p class="panel-card__subtitle" id="timeSeriesTitle" hidden></p>
       </header>
       <div class="panel-card__body panel-card__body--chart">
-        <p class="time-series-placeholder">点击上方地图中的路段，查看 24 小时流量 / 速度 / 延误变化</p>
+        <p class="time-series-placeholder">点击上方地图中的路段，查看全天 15 分钟步长时序（先选指标再查看）</p>
         <div class="time-series-chart-wrap" hidden>
           <canvas id="timeSeriesChart" height="220"></canvas>
           <div class="chart-time-scrubber" id="chartTimeScrubber" hidden aria-hidden="true">
@@ -112,7 +96,7 @@
       <div class="panel-card__body panel-card__body--incident">
         <p class="incident-placeholder">本方案无事故点，或请点击地图上 ⛔ 图标</p>
         <p class="incident-footnote" id="incidentPropagationFootnote" hidden>
-          浅色区域：事故发生后 1 小时
+          浅色区域：事故持续时间
         </p>
         <div class="incident-chart-wrap" hidden>
           <canvas id="incidentPropagationChart" height="220"></canvas>
@@ -124,7 +108,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
   <script src="js/link-topology.js?v=20260528"></script>
-  <script src="js/map-results.js?v=20260529b"></script>
+  <script src="js/map-results.js?v=20260530"></script>
   <script>
     MapResults.bootstrap().catch((err) => {
       console.error(err);

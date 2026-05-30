@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 24-hour link_results CSV files for PP803-IAT-page."""
+"""Generate 15-minute (96-step) link_results CSV files for PP803-IAT-page."""
 from __future__ import annotations
 
 import argparse
@@ -15,9 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 LINK_INFO = DATA / "base_link_info.csv"
-TEMPLATE_CSV = DATA / "link_results_0.csv"
+TEMPLATE_CSV = DATA / "link_results_0.csv.bak"
 OUT_BASELINE = DATA / "link_results_0.csv"
 SEED = 20260525
+SLOTS_PER_DAY = 96
+SLOT_SECONDS = 900
 
 FIELDNAMES = [
     "TIMEINT",
@@ -32,19 +34,19 @@ FIELDNAMES = [
 # Calibrated to legacy single-period demo magnitudes
 MEDIAN_VOL = 196.41
 MEDIAN_SPD = 34.12
-MEDIAN_DELAY = 4.09
+MEDIAN_DELAY = 48.0  # seconds (link-level typical)
 
 
-def build_diurnal_profile(steps: int = 24, seed: int = SEED) -> dict[str, list[float]]:
+def build_diurnal_profile(steps: int = SLOTS_PER_DAY, seed: int = SEED) -> dict[str, list[float]]:
     """Normalized flow/speed/delay in [0,1]; bimodal AM/PM peaks."""
     rng = random.Random(seed)
-    hours = list(range(steps))
 
     def gauss(h: float, center: float, width: float, amp: float) -> float:
         return amp * math.exp(-0.5 * ((h - center) / width) ** 2)
 
     flow = []
-    for h in hours:
+    for slot in range(steps):
+        h = slot / (steps / 24.0)
         night = 0.12
         am = gauss(h, 8.0, 1.6, 1.0)
         pm = gauss(h, 18.0, 1.6, 0.95)
@@ -56,16 +58,18 @@ def build_diurnal_profile(steps: int = 24, seed: int = SEED) -> dict[str, list[f
     flow = [(f - fmin) / (fmax - fmin) for f in flow]
 
     speed = []
-    for h, fv in enumerate(flow):
+    for slot, fv in enumerate(flow):
+        h = slot / (steps / 24.0)
         base = 1.0 - 0.42 * fv
-        if h in (7, 8, 9, 17, 18, 19):
+        if 7 <= h < 10 or 17 <= h < 20:
             base -= 0.06
         speed.append(max(0.35, min(1.0, base)))
     smin, smax = min(speed), max(speed)
     speed = [(s - smin) / (smax - smin) for s in speed]
 
     delay = []
-    for h, fv in enumerate(flow):
+    for slot, fv in enumerate(flow):
+        h = slot / (steps / 24.0)
         d = 0.05 + 0.9 * (fv**1.15)
         if 10 <= h <= 15:
             d += rng.uniform(-0.04, 0.06)
@@ -76,13 +80,13 @@ def build_diurnal_profile(steps: int = 24, seed: int = SEED) -> dict[str, list[f
     return {"flow": flow, "speed": speed, "delay": delay}
 
 
-def timeint_for_hour(h: int) -> str:
-    start = h * 3600
-    return f"{start}-{start + 3600}"
+def timeint_for_slot(slot: int) -> str:
+    start = slot * SLOT_SECONDS
+    return f"{start}-{start + SLOT_SECONDS}"
 
 
 def fmt_delay(v: float) -> str:
-    return f"{max(0.0, min(v, 98.0)):.2f} %"
+    return f"{max(0.0, min(v, 7200.0)):.2f}"
 
 
 def segment_length(seg_id: str) -> float:
@@ -136,8 +140,8 @@ def load_segment_template(path: Path) -> list[dict]:
     return rows
 
 
-def jitter(link_id: int, hour: int, seed: int = SEED) -> float:
-    rng = random.Random(seed + link_id * 97 + hour * 13)
+def jitter(link_id: int, slot: int, seed: int = SEED) -> float:
+    rng = random.Random(seed + link_id * 97 + slot * 13)
     return 1.0 + rng.uniform(-0.03, 0.03)
 
 
@@ -154,21 +158,16 @@ def write_baseline(out_path: Path, template_path: Path, force: bool) -> None:
     if out_path.exists() and not force:
         raise SystemExit(f"Refuse to overwrite {out_path}; use --force")
 
-    profile = build_diurnal_profile(24)
+    profile = build_diurnal_profile(SLOTS_PER_DAY)
     links = load_link_attrs()
     template = load_segment_template(template_path)
 
-    if out_path.resolve() == template_path.resolve():
-        backup = out_path.with_suffix(".csv.bak")
-        shutil.copy2(template_path, backup)
-        print(f"Backed up template to {backup.name}")
-
     rows_out = []
-    for hour in range(24):
-        timeint = timeint_for_hour(hour)
-        pf = profile["flow"][hour]
-        ps = profile["speed"][hour]
-        pd = profile["delay"][hour]
+    for slot in range(SLOTS_PER_DAY):
+        timeint = timeint_for_slot(slot)
+        pf = profile["flow"][slot]
+        ps = profile["speed"][slot]
+        pd = profile["delay"][slot]
         for seg in template:
             lid = seg["LINK_ID"]
             info = links.get(lid)
@@ -176,7 +175,7 @@ def write_baseline(out_path: Path, template_path: Path, force: bool) -> None:
                 continue
             slen = segment_length(seg["LINKEVALSEGMENT"])
             seg_frac = slen / max(info["length"], 1.0)
-            j = jitter(lid, hour)
+            j = jitter(lid, slot)
 
             vol_s, spd_s, del_s = link_scales(lid, info)
             vol = max(0.0, pf * vol_s * seg_frac * j)
@@ -248,7 +247,7 @@ def apply_plan_impacts(
 
             den = float(row["DENSITY(ALL)"] or 0) * den_f[lid]
             spd = float(row["SPEED(ALL)"] or 0) * spd_f[lid]
-            delv = gdp.parse_delay(row["DELAYREL(ALL)"]) or 0.5
+            delv = gdp.parse_delay(row["DELAYREL(ALL)"]) or 30.0
             delv = delv * delay_mul[lid] + delay_add[lid]
             volv = volv * vol_f[lid]
 
@@ -295,13 +294,13 @@ def validate_baseline(path: Path) -> None:
         missing = len(expected - links)
         extra = len(links - expected)
         raise SystemExit(f"LINK_ID mismatch: missing={missing} extra={extra}")
-    if len(timeints) != 24:
-        raise SystemExit(f"Expected 24 TIMEINTs, got {len(timeints)}")
+    if len(timeints) != SLOTS_PER_DAY:
+        raise SystemExit(f"Expected {SLOTS_PER_DAY} TIMEINTs, got {len(timeints)}")
     print(f"Validation OK: {n} rows, {len(links)} links")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate 24h link_results CSVs")
+    parser = argparse.ArgumentParser(description="Generate 96-step (15min) link_results CSVs")
     parser.add_argument("--baseline", action="store_true", help="Generate link_results_0.csv")
     parser.add_argument("--plan", type=int, metavar="N", help="Generate link_results_N.csv (simu 1)")
     parser.add_argument("--force", action="store_true", help="Overwrite output files")

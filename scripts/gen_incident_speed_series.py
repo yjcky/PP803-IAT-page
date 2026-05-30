@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Generate incident_speed_series.csv for ±3h propagation charts."""
+"""Generate incident_speed_series.csv for incident propagation charts."""
 from __future__ import annotations
 
 import csv
 import math
-import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -13,49 +12,48 @@ from link_topology import find_upstream_links, load_base_links
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 OUT_CSV = DATA / "incident_speed_series.csv"
-PLANS_CSV = DATA / "plans.csv"
 MEASURES_CSV = DATA / "link_measures.csv"
 
-OFFSETS = list(range(-180, 181, 5))
 FIELDNAMES = ["simu_no", "link_id", "role", "offset_min", "speed_kmh"]
+
+ROLE_SPECS: list[tuple[str, int]] = [
+    ("incident", 0),
+    ("upstream_upper_left", 8),
+    ("upstream_left", 12),
+    ("upstream_lower_left", 18),
+]
 
 
 def parse_bool(val: str) -> bool:
     return str(val).strip().lower() in ("1", "true", "yes")
 
 
-def parse_event_hour(event_time: str) -> int:
-    m = re.match(r"(\d{1,2}):(\d{2})", (event_time or "").strip())
-    if not m:
-        return 8
-    return max(0, min(23, int(m.group(1))))
-
-
-def load_plans() -> dict[int, int]:
-    hours: dict[int, int] = {}
-    with PLANS_CSV.open(encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
-            try:
-                simu = int(row["simu_no"])
-            except (KeyError, ValueError):
-                continue
-            hours[simu] = parse_event_hour(row.get("event_time", ""))
-    return hours
-
-
-def load_prohibited_by_simu() -> dict[int, list[int]]:
-    out: dict[int, list[int]] = defaultdict(list)
+def load_prohibited_by_simu() -> dict[int, list[dict]]:
+    out: dict[int, list[dict]] = defaultdict(list)
     with MEASURES_CSV.open(encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
-            if not parse_bool(row.get("is_prohibited", "")):
+            if not str(row.get("prohibited_lanes", "")).strip():
                 continue
             try:
                 simu = int(row["simu_no"])
                 link_id = int(row["link_id"])
             except (KeyError, ValueError):
                 continue
-            if link_id not in out[simu]:
-                out[simu].append(link_id)
+            duration_raw = str(row.get("duration", "")).strip()
+            duration_min = 60
+            if duration_raw:
+                try:
+                    duration_min = max(15, int(duration_raw))
+                except ValueError:
+                    duration_min = 60
+            start_time = str(row.get("start_time", "")).strip()
+            out[simu].append(
+                {
+                    "link_id": link_id,
+                    "duration_min": duration_min,
+                    "start_time": start_time,
+                }
+            )
     return out
 
 
@@ -68,8 +66,9 @@ def segment_length(seg_id: str) -> float:
         return 1.0
 
 
-def link_speed_at_hour(result_path: Path, link_id: int, hour: int) -> float:
-    timeint = f"{hour * 3600}-{hour * 3600 + 3600}"
+def link_speed_baseline(result_path: Path, link_id: int) -> float:
+    """Typical daytime speed from slot 32 (08:00) if available."""
+    timeint = "28800-29700"
     num = 0.0
     den = 0.0
     with result_path.open(encoding="utf-8-sig", newline="") as f:
@@ -90,60 +89,81 @@ def link_speed_at_hour(result_path: Path, link_id: int, hour: int) -> float:
     return num / den
 
 
-def speed_profile(
+def speed_at_offset(
     role: str,
+    offset_min: int,
+    duration_min: int,
     base_speed: float,
-    lag_min: int = 0,
-) -> list[float]:
-    """Synthetic speeds for offset_min in OFFSETS."""
+    lag_min: int,
+) -> float:
     normal = max(30.0, min(75.0, base_speed * 1.05))
-    low = max(25.0, normal * (0.72 if role == "incident" else 0.82))
-    out: list[float] = []
-    for off in OFFSETS:
-        t = off - lag_min
+    t = offset_min - lag_min
+
+    if role == "incident":
         if t < -30:
-            v = normal + 2.0 * math.sin(off / 40.0)
+            v = normal + 1.5 * math.sin(offset_min / 35.0)
         elif t < 0:
-            v = normal - 3.0 * (1.0 + t / 30.0)
-        elif t <= 50:
-            drop = 1.0 - t / 50.0
-            v = low + (normal - low) * drop * 0.35
-        elif t <= 90:
-            v = low + (normal - low) * ((t - 50.0) / 40.0)
+            v = normal * (1.0 - 0.08 * (1.0 + t / 30.0))
+        elif t <= duration_min:
+            drop = 0.35 + 0.45 * (1.0 - t / max(duration_min, 1))
+            v = normal * drop
+        elif t <= duration_min + 45:
+            recover = (t - duration_min) / 45.0
+            v = normal * (0.35 + 0.65 * recover)
         else:
-            v = normal + math.sin(off / 35.0)
-        out.append(round(max(20.0, min(80.0, v)), 2))
-    return out
+            v = normal + math.sin(offset_min / 40.0)
+    else:
+        pre = 0.92 if role == "upstream_upper_left" else 0.95 if role == "upstream_left" else 0.88
+        if t < -20:
+            v = normal * (1.0 + 0.02 * math.sin((offset_min + lag_min) / 28.0))
+        elif t < 0:
+            v = normal * (1.0 - (1.0 - pre) * (1.0 + t / 20.0))
+        elif t <= duration_min + 20:
+            depth = 0.78 if role == "upstream_upper_left" else 0.84 if role == "upstream_left" else 0.8
+            mid = duration_min * 0.45
+            if t <= mid:
+                v = normal * (1.0 - (1.0 - depth) * (t / max(mid, 1)))
+            else:
+                v = normal * (depth + (1.0 - depth) * ((t - mid) / max(duration_min - mid, 1)))
+        else:
+            v = normal * (0.98 + 0.02 * math.sin(offset_min / 32.0))
+
+    return round(max(18.0, min(82.0, v)), 2)
 
 
 def main() -> int:
     links, node_links = load_base_links()
-    plan_hours = load_plans()
     prohibited = load_prohibited_by_simu()
     rows: list[dict] = []
 
-    for simu_no, incident_links in sorted(prohibited.items()):
+    for simu_no, incidents in sorted(prohibited.items()):
         plan_path = DATA / f"link_results_{simu_no}.csv"
         if not plan_path.is_file():
             print(f"skip simu_no={simu_no}: missing {plan_path.name}")
             continue
-        hour = plan_hours.get(simu_no, 8)
 
-        for incident_id in incident_links:
+        for incident in incidents:
+            incident_id = incident["link_id"]
+            duration_min = incident["duration_min"]
+            window_min = -60
+            window_max = duration_min + 60
+            offsets = list(range(window_min, window_max + 1, 5))
+
             up = find_upstream_links(incident_id, links, node_links)
-            roles: list[tuple[str, int | None, int]] = [
+            role_links: list[tuple[str, int | None, int]] = [
                 ("incident", incident_id, 0),
-                ("upstream_left", up["leftLinkId"], 0),
-                ("upstream_top", up["topLinkId"], 12),
+                ("upstream_upper_left", up["upperLeftLinkId"], 8),
+                ("upstream_left", up["leftLinkId"], 12),
+                ("upstream_lower_left", up["lowerLeftLinkId"], 18),
             ]
-            seen_links: set[int] = set()
-            for role, link_id, lag in roles:
-                if link_id is None or link_id in seen_links:
+            seen: set[int] = set()
+            for role, link_id, lag in role_links:
+                if link_id is None or link_id in seen:
                     continue
-                seen_links.add(link_id)
-                base = link_speed_at_hour(plan_path, link_id, hour)
-                speeds = speed_profile(role, base, lag_min=lag)
-                for off, spd in zip(OFFSETS, speeds):
+                seen.add(link_id)
+                base = link_speed_baseline(plan_path, link_id)
+                for off in offsets:
+                    spd = speed_at_offset(role, off, duration_min, base, lag)
                     rows.append(
                         {
                             "simu_no": simu_no,
@@ -162,8 +182,6 @@ def main() -> int:
 
     size_kb = OUT_CSV.stat().st_size / 1024
     print(f"Wrote {len(rows)} rows to {OUT_CSV} ({size_kb:.1f} KB)")
-    if size_kb >= 200:
-        print("WARN: file exceeds 200KB target")
     return 0
 
 

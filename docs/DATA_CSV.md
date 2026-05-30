@@ -148,7 +148,7 @@ SIMU_NO,PLAN_TYPE,LINK_ID,EVENT_TYPE,SEVERITY,NUMLANES_ORIG,NUMLANES_NEW,FEE_RAT
 | `LINKEVALSEGMENT` | 字符串 | 是 | 评估分段 ID，如 `1-0-136`（用于计算段长） |
 | `LINK_ID` | 整数 | 是 | 路段编号 |
 | `DENSITY(ALL)` | 浮点 | 是 | 密度 |
-| `DELAYREL(ALL)` | 字符串/浮点 | 是 | 相对延误，可带 `%`，如 `85%` |
+| `DELAYREL(ALL)` | 字符串/浮点 | 是 | 路段延误（**秒**），如 `48.50`；旧演示数据可能带 `%`，已废弃 |
 | `SPEED(ALL)` | 浮点 | 是 | 速度（km/h） |
 | `VOLUME(ALL)` | 浮点 | 是 | 流量 |
 
@@ -180,29 +180,30 @@ TIMEINT,LINKEVALSEGMENT,LINK_ID,DENSITY(ALL),DELAYREL(ALL),SPEED(ALL),VOLUME(ALL
 | `link_results_1.csv` | `SIMU_NO=1` |
 | `link_results_N.csv` | `SIMU_NO=N` |
 
-### 5.5 24 小时时段（演示数据）
+### 5.5 15 分钟时段（演示数据，96 步/天）
 
 | 项 | 约定 |
 |----|------|
-| 步长 | 1 小时 1 步，共 **24** 个 `TIMEINT` |
-| 编码 | 秒区间：`0-3600`、`3600-7200`、…、`82800-86400` |
-| 行数 | 约 `分段行数 × 24`（全路网约 **92,688** 行/文件） |
-| 生成 | `python scripts/gen_link_results_timeseries.py --baseline --force` 等，见 [data/README.md](../data/README.md) |
-| 前端 | `index.html?hour=8` 选择当前小时；地图与折线图按该 `TIMEINT` 聚合 |
+| 步长 | **15 分钟** 1 步，共 **96** 个 `TIMEINT` |
+| 编码 | 秒区间：`0-900`、`900-1800`、…、`85500-86400` |
+| 行数 | 约 `分段行数 × 96`（全路网约 **370,752** 行/文件） |
+| 生成 | `python3 scripts/gen_link_results_timeseries.py --baseline --force`；方案 1：`--plan 1 --force`；方案 15：`python3 scripts/gen_demo_plan.py` |
+| 前端 | `index.html?slot=32` 选择当前 15min（32=08:00）；地图与折线图按该 `TIMEINT` 聚合 |
+| 延误 | `DELAYREL(ALL)` 单位为 **秒**（非百分比） |
 
 ### 5.6 incident_speed_series.csv（事故传播时序）
 
-以 **事故发生时刻为 0**、±180 分钟、**5 分钟**步长的路段速度，供 `index.html` 第三列「事故传播」图使用（仅方案速度，不叠加基准）。
+以 **事故发生时刻为 0**、**5 分钟**步长的路段速度，供 `index.html` 第三列「事故传播」图使用（仅方案速度，不叠加基准）。时间窗由 `link_measures.duration`（分钟）决定：**[-60, duration+60]**。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `simu_no` | 整数 | 方案编号 |
 | `link_id` | 整数 | 路段 ID |
-| `role` | 枚举 | `incident` / `upstream_left` / `upstream_top` |
-| `offset_min` | 整数 | 相对事故时刻的分钟偏移（-180 … 180） |
+| `role` | 枚举 | `incident` / `upstream_upper_left` / `upstream_left` / `upstream_lower_left` |
+| `offset_min` | 整数 | 相对事故开始时刻的分钟偏移 |
 | `speed_kmh` | 浮点 | 速度 km/h |
 
-**生成**：`python scripts/gen_incident_speed_series.py`（读取 `plans.csv`、`link_measures.csv`、`link_results_{N}.csv`、`base_link_info.csv`）。
+**生成**：`python3 scripts/gen_incident_speed_series.py`（读取 `link_measures.csv`、`link_results_{N}.csv`、`base_link_info.csv`；上游路段由 `scripts/link_topology.py` 识别）。
 
 ---
 

@@ -1,6 +1,9 @@
 ﻿simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE
 1,1,2,,07:30,60,link_results_1.csv
-1,2,,3.5,08:00,,link_results_1.csv
+1,2,,,08:00,,link_results_1.csv
 15,11086,2,,07:30,60,link_results_15.csv
 15,392,2,,07:30,60,link_results_15.csv
-15,1047,,5.0,08:00,,link_results_15.csv
+15,1047,,,08:00,,link_results_15.csv
+16,399,,23,01:23,,link_results_16.csv
+17,120,,22,03:33,,link_results_17.csv
+18,10943,,32,22:22,,link_results_18.csv

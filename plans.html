@@ -2110,11 +2110,8 @@
       return changed;
     }
 
-    function planHasLaneControl(simuNo) {
-      return allLinkMeasures.some((m) => {
-        if (Number(m.simu_no) !== Number(simuNo)) return false;
-        return measureHasProhibition(m);
-      });
+    function isLaneControlPlan(plan) {
+      return plan && plan.test_type === "lane_control";
     }
 
     function clearEvalArea() {
@@ -2175,7 +2172,7 @@
         return sorted.slice(0, CONFIG.LATEST_LIMIT);
       }
       if (activeTab === "lane_control") {
-        return sorted.filter((p) => planHasLaneControl(p.simu_no));
+        return sorted.filter((p) => isLaneControlPlan(p));
       }
       return sorted;
     }
@@ -2192,7 +2189,7 @@
     function getEmptyStateMessage() {
       const q = searchQuery.trim();
       if (q) return "未找到匹配方案";
-      if (activeTab === "lane_control") return "暂无含车道禁行措施的方案";
+      if (activeTab === "lane_control") return "暂无车道管控类型方案";
       if (allPlans.length === 0) return "暂无方案，点击上方「新建项目方案」创建";
       return "暂无方案";
     }
