@@ -1,0 +1,161 @@
+Page3 方案交通数据合成说明
+================================
+项目：PP803-IAT-page（预测结果页 index.html）
+更新：2026-05-30
+实现：js/map-results.js（synthesizePlanRowsFromBaseline）
+离线对照：scripts/gen_page3_synthetic_plan.py
+
+
+一、总体思路
+------------
+
+- 基准：全天 link_results_0.csv（96 个 15min 步，0–24h 双峰日变曲线）
+- 方案：浏览器内实时合成，不读取各方案的 link_results_N.csv
+- 措施：仍用当前 simu_no 的用户措施（禁行/收费、地图图标、事故传播锚点）
+- 展示：「交通扰动」= 方案 − 基准的差值 Δ
+
+
+二、时间与粒度
+--------------
+
+15 分钟步长
+  一天 96 个 slot（0:00 … 23:45）
+
+事故开始时刻（eventSlot）
+  优先：禁行措施的 start_time（取最早）
+  其次：plans.event_time
+  默认：07:30（slot 30）
+
+事件前
+  方案 = 基准（无扰动）
+
+事件后
+  进入扰动计算
+
+有效事件时刻（effectiveEventSlot）
+  effectiveEventSlot = eventSlot + hop × PLAN_HOP_DELAY_SLOTS
+  当前 PLAN_HOP_DELAY_SLOTS = 1，即每多 1 hop，扰动晚 15 分钟才生效
+
+扰动峰值
+  在有效事件时刻达到最大（timeWeight = 1）
+
+随时间衰减
+  timeWeight = exp(−Δslot / recoverySlots)
+  Δslot = 当前 slot − effectiveEventSlot
+
+恢复窗口（recoverySlots）
+  由措施 duration（分钟）换算为 slot：max(4, round(duration_min / 15))
+  无 duration 时默认 60 分钟 → 4 步
+
+
+三、空间传播（路网 hop）
+------------------------
+
+扰动中心（sourceLinks）
+  1. 当前方案禁行路段（prohibited_lanes 非空）
+  2. 若无禁行，则用收费路段（fee_amount 非空）
+  3. 若都没有，回退 simu_no=15 默认路段 [11086, 392]
+
+hop 距离
+  从措施路段出发，在路网上 BFS 多源最短路 hop
+  最远计算 PLAN_DECAY_MAX_HOPS = 8
+
+空间强度衰减（hopWeight）
+  hop = 0  → 1.0
+  hop > 0  → max(0, 1 − (hop / 5)^1.2)
+  hop ≥ 5 附近趋近 0，远端无扰动
+
+时间延迟（与 hop 相关）
+  delaySlots = hop × 1（每 hop 延迟 15 分钟）
+  越远的路段，有效事件时刻越晚
+
+
+四、路段等级权重
+----------------
+
+来源：base_link_info.LEVEL
+
+  LEVEL 1（一级道路 / 主干道）  权重 3
+  LEVEL 2（二级道路 / 次干道）  权重 2
+  其余或空 LEVEL（支路）        权重 1
+
+权重进入泊松参数 λ，等级越高，随机波动幅度越大。
+
+
+五、随机性（泊松）
+------------------
+
+泊松采样
+  k ~ Poisson(λ)
+
+λ 的计算
+  λ = PLAN_POISSON_BASE × 路段权重 × hopWeight
+  PLAN_POISSON_BASE = 0.12
+
+扰动幅度（baseMag）
+  baseMag = |(k − λ) / (λ + 1)| × PLAN_PERTURB_SCALE
+  PLAN_PERTURB_SCALE = 0.05（约 5% 上限）
+
+可复现性
+  由 simu_no + link_id + slot 固定种子（Knuth 泊松算法）
+  同一方案、同一路段、同一时刻，结果一致
+
+最终幅度
+  mag = baseMag × timeWeight
+
+
+六、分指标方向
+--------------
+
+  速度 SPEED(ALL)     × (1 − mag)   事件后降低（下限 5 km/h）
+  流量 VOLUME(ALL)    × (1 − mag)   事件后降低（下限 0）
+  延误 DELAYREL(ALL)  × (1 + mag)   事件后升高（下限 0.1 s）
+  密度 DENSITY(ALL)   × (1 + mag)   事件后升高（下限 0）
+
+延误单位为秒（与 link_results CSV 一致）。
+
+
+七、与措施 / 页面的关系
+------------------------
+
+- 地图措施、弹窗、事故传播图：读取当前 simu_no 的 link_measures（含 localStorage）
+- 方案交通数值：仅依赖 link_results_0 + 上述合成规则，与 RESULT_FILE 无关
+- 事故传播速度曲线：若 incident_speed_series.csv 无对应数据，
+  会从合成后的方案速度时序再合成（含上游三路与动态时间窗，逻辑独立）
+
+
+八、合成流程（伪代码）
+----------------------
+
+  if slot < effectiveEventSlot 或 hopWeight <= 0:
+      方案行 = 基准行
+  else:
+      baseMag = 5% 泊松(路段等级, hopWeight)
+      timeW   = exp(−(slot − effectiveEventSlot) / recoverySlots)
+      mag     = baseMag × timeW
+      速度/流量 ← 基准 × (1 − mag)
+      延误/密度 ← 基准 × (1 + mag)
+
+
+九、关键参数一览
+----------------
+
+  扰动上限              5%
+  泊松基数              0.12
+  hop 空间衰减半径      5
+  每 hop 时间延迟       15 min（1 slot）
+  最大传播 hop          8
+  主干道/次干道/支路    3 / 2 / 1
+  默认事故锚点          link 11086, 392（07:30）
+  基准 TIMEINT 步数     96（15 min）
+
+
+十、相关文件
+------------
+
+  js/map-results.js                    前端实时合成
+  scripts/gen_page3_synthetic_plan.py  离线生成 link_results_15.csv（算法一致）
+  scripts/gen_link_results_timeseries.py  生成 link_results_0 基准（24h 日变 + 15min 采样）
+  data/link_results_0.csv              基准结果
+  data/link_measures.csv               措施与事件时刻/时长
+  AGENTS.md                            开发约定摘要

@@ -1,115 +1,212 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/page2-measures-eval-area",
-  "description": "Page2 第一次迭代：路段措施简化与时段时间、右栏布局、绘制评估区域与结果页过滤展示",
+  "branchName": "ralph/page3-iteration-v1",
+  "description": "Page3 第一次迭代：15min 时段数据、移除时刻条、交通扰动单图、秒级延误、事故传播三上游与新时间窗",
   "userStories": [
     {
       "id": "US-001",
-      "title": "link_measures 扩展 start_time 与 duration",
-      "description": "作为交通分析师，我希望路段措施数据模型支持开始时间与持续时间字段，以便写入 CSV 并在后续页面使用。",
+      "title": "生成 96 步 15min link_results 与秒级延误",
+      "description": "作为演示数据工程师，我希望 link_results_0/1/15.csv 含 96 个 15 分钟 TIMEINT 且延误以秒存储，以便 Page3 按 15min 展示。",
       "acceptanceCriteria": [
-        "plans.html 中 LINK_MEASURES_COLUMNS 含 start_time、duration；移除 is_prohibited、has_congestion_fee 导出新列",
-        "列顺序为 simu_no,link_id,prohibited_lanes,fee_amount,start_time,duration,RESULT_FILE",
-        "内存/localStorage 措施对象含 start_time（HH:mm 字符串）与 duration（>=1 的整数，单位 15 分钟）",
-        "linkMeasuresToCsv 与 parseLinkMeasures 读写新列；data/link_measures.csv 演示行补充新列",
-        "docs/DATA_CSV.md 第 7 节 link_measures.csv 字段说明已更新",
-        "本地 python -m http.server 启动后 plans.html 无控制台报错"
+        "scripts/gen_link_results_timeseries.py 输出 96 档 TIMEINT：0-900 … 85500-86400",
+        "build_diurnal_profile 或等价逻辑生成 96 点双峰日变曲线",
+        "DELAYREL(ALL) 输出为秒（纯数字，不带 %）；gen_demo_plan.py 的 parse_delay/fmt_delay 同步为秒",
+        "运行脚本成功生成 data/link_results_0.csv、link_results_1.csv、link_results_15.csv",
+        "每个文件 distinct LINK_ID 与 base_link_info 一致（3758）；行数约 3862×96",
+        "docs/DATA_CSV.md §5 更新 96 步 TIMEINT 编码与 DELAYREL 秒单位说明",
+        "Typecheck passes"
       ],
       "priority": 1,
       "passes": true,
-      "notes": "MEASURES_EXPORT_COLUMNS 新 schema；DATA_CSV.md 与 data/link_measures.csv 已更新"
+      "notes": "96 TIMEINT 0-900..85500-86400; DELAYREL 秒; 0/1/15 各 370752 行"
     },
     {
       "id": "US-002",
-      "title": "路段弹窗去掉开关并改下拉",
-      "description": "作为交通分析师，我希望配置路段措施时不再选择「是否禁行/是否收费」，而是直接填写具体车道或费用，以便减少多余步骤（无措施=无记录）。",
+      "title": "map-results 15min slot 聚合与时序 96 点",
+      "description": "作为开发者，我需要在 map-results.js 用 currentSlot(0-95) 替代 currentHour，以便地图与时序读取 96 步 CSV。",
       "acceptanceCriteria": [
-        "车道管控弹窗不显示「是否禁行」；禁行车道为下拉单选 1/2/3（NUMLANES<3 时仅展示有效选项），默认占位「请选择」",
-        "收费评估弹窗不显示「是否收取拥堵费」；直接显示费用数字输入（必填，>=0）",
-        "弹窗含开始时间（type=time，HH:mm）与持续时间（整数，最小 1，单位 15 分钟，建议显示换算提示）",
-        "保存时校验车道/费用、开始时间非空、duration>=1；车道管控写 prohibited_lanes 单值如 \"2\"；删除按钮移除 simu_no+link_id 措施记录",
-        "refreshMeasureVisual：prohibited_lanes 非空视为禁行；fee_amount 非空视为收费",
-        "本地 python -m http.server 启动后 Page2 路段弹窗保存/删除无控制台报错"
+        "引入 currentSlot（默认 32=08:00）；slotToTimeint(slot) => \"{start}-{start+900}\"",
+        "aggregateResults 按当前 slot 的 TIMEINT 过滤；parseTimeints 支持 96 档",
+        "buildSlotSeriesForLink（或重命名 buildHourlySeriesForLink）返回长度 96 的 volume/speed/delay 数组",
+        "X 轴标签 formatSlotLabel(slot) 为 HH:mm（如 08:00、08:15）",
+        "切换 slot 调用 rebuildLinkMetrics + refreshMapStyles；保留 loading 提示",
+        "Typecheck passes"
       ],
       "priority": 2,
       "passes": true,
-      "notes": "buildLinkPopupHtml/bindLinkPopupEvents 重写"
+      "notes": "currentSlot 0-95, slotToTimeint, buildSlotSeries 96 点, ?slot= URL"
     },
     {
       "id": "US-003",
-      "title": "右栏与导出禁行收费分列",
-      "description": "作为用户，我希望在道路基本信息中清楚区分禁行与收费两类措施，导出 CSV 时字段语义也分离，以便阅读与对接。",
+      "title": "前端延误秒解析与展示",
+      "description": "作为用户，我希望延误在地图图例、弹窗与时序 Y 轴以秒显示，以便与真实数据一致。",
       "acceptanceCriteria": [
-        "renderRoadInfoSection 按 test_type 分块：车道管控显示「禁行措施」（禁行车道、开始时间、持续时间），不显示费率",
-        "收费评估显示「收费措施」（费率、开始时间、持续时间），不显示禁行车道",
-        "导出 link_measures.csv 每行仅填充与 test_type 相关列，另一类型列为空",
-        "本地 python -m http.server 启动后右栏与导出 CSV 无控制台报错"
+        "parseDelay 解析纯数字秒；旧 \"%\" 字符串仍可解析但不再用于新生成数据",
+        "formatMetricDisplay 对 delay 显示 \"{value.toFixed(1)} s\" 或等价，不含 %",
+        "时序图 delay 轴标题为「延误 (s)」",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 3,
       "passes": true,
-      "notes": "renderRoadInfoSection 分块；linkMeasuresToCsv 按 test_type 分列"
+      "notes": "延误图例/弹窗/时序轴改为秒"
     },
     {
       "id": "US-004",
-      "title": "预测按钮入栏与 Page2 满屏无滚动",
-      "description": "作为演示人员，我希望预测入口固定在方案信息旁，且编辑页一屏展示完整，以便 1920×1080 演示不出现页面滚动条。",
+      "title": "移除工具栏时刻条",
+      "description": "作为交通分析师，我希望去掉与路段时序重复的时刻滑块，未选路段时地图仍默认 08:00。",
       "acceptanceCriteria": [
-        "view-create 下「预测」按钮位于方案基本信息 section 内 #planInfoDl 下方；移除右下角 #mapPredictBar 在 create 模式的展示",
-        "body.view-create 设置 height:100vh; overflow:hidden；map-layout 用 flex 填满顶栏下剩余高度，html/body 无纵向滚动条",
-        "右栏内容过多时仅右栏内部 overflow-y:auto；列表页底栏行为不变",
-        "预测进行中按钮禁用显示「预测中…」，overlay 仍覆盖地图区",
-        "本地 python -m http.server 启动后 1920×1080 Page2 布局无控制台报错"
+        "index.html 移除 #timeToolbar（#hourSlider、#hourLabel）或等价永久隐藏",
+        "map-results.js 移除 hourSlider 事件绑定与 updateHourUi 对滑块的更新",
+        "未选中路段时 currentSlot 保持 32；时序区仅显示占位文案",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 4,
       "passes": true,
-      "notes": "预测/绘制按钮移入 plan-section；flex 满屏布局"
+      "notes": "移除 #timeToolbar；bindTimeToolbar 空实现；默认 slot=32"
     },
     {
       "id": "US-005",
-      "title": "绘制评估区域框选路网",
-      "description": "作为交通分析师，我希望在预测前用矩形框选需要关注的路网范围，以便结果页聚焦展示，而仿真仍使用全路网结果。",
+      "title": "路段时序拖动与点击切换 slot",
+      "description": "作为交通分析师，我希望在选中路段后通过 scrubber 拖动或点击图表 X 轴切换 15 分钟时刻并联动地图。",
       "acceptanceCriteria": [
-        "方案基本信息区新增「绘制评估区域」按钮 #btnDrawEvalArea；点击后进入框选模式，可在 #mapOverview 拖拽 axis-aligned 矩形",
-        "框选完成：计算折线与矩形相交或顶点在矩形内的路段，高亮预览；内存保存 evalBbox {xmin,ymin,xmax,ymax}",
-        "方案栏只读项「评估范围」：未框选显示「未绘制」；已框选显示宽×高与命中路段数",
-        "再次点击清除旧矩形可重框；Esc 取消框选模式；框选模式禁用路段弹窗",
-        "未框选时点击预测 Toast 提示须先绘制评估区域并阻塞跳转",
-        "评估区域不写 CSV/localStorage",
-        "本地 python -m http.server 启动后框选交互无控制台报错"
+        "scrubber 拖动将 currentSlot 吸附到 0-95 并刷新地图配色",
+        "点击 time-series-chart-wrap 内 canvas X 轴区域（非 handle）切换 slot，四舍五入到最近 15min",
+        "scrubber 与 chart 高亮显示当前 HH:mm",
+        "URL 支持 ?slot=0-95（非法回退 32）；?hour=H 兼容映射为 slot H*4",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 5,
       "passes": true,
-      "notes": "map-overview.js startBBoxSelection/setEvalAreaHighlight"
+      "notes": "scrubber 拖动 + canvas 点击；?slot= / ?hour= 兼容"
     },
     {
       "id": "US-006",
-      "title": "预测跳转携带 eval_bbox 与结果页过滤",
-      "description": "作为用户，我希望点击预测后结果页只展示框选范围内的路网，同时速度/指标仍来自全量仿真文件。",
+      "title": "移除双屏对比改为单地图布局",
+      "description": "作为分析师，我希望 Page3 始终单地图展示，不再左右分屏基准/方案。",
       "acceptanceCriteria": [
-        "runPredictionTest 使用当前编辑 simu_no（非写死 showcase）；跳转 index.html?simu_no=N&eval_bbox=xmin,ymin,xmax,ymax（encodeURIComponent，坐标约 1 位小数）",
-        "map-results.js 解析 eval_bbox；集中 getDisplayLinks() 或等价单点过滤；仅绘制命中路段",
-        "仍加载全量 link_results_{N}.csv；点击/折线图/事故传播限定在子集路段",
-        "无 eval_bbox 时行为与现网一致（全路网绘制，静默兼容旧链接）",
-        "结果页可只读展示评估范围尺寸",
-        "本地 python -m http.server 启动后 Page2→index.html 链路无控制台报错"
+        "index.html 隐藏或移除 #panelBaseline/#mapBaseline 分屏 DOM；#mapWorkspace 仅保留方案单图",
+        "map-results.js 删除 viewMode=compare 双 Leaflet 实例与 mapSync 逻辑",
+        "css/results-map.css 移除 .is-compare 双栏布局依赖",
+        "默认单图仍展示方案 link_results_N 着色",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 6,
       "passes": true,
-      "notes": "getDisplayLinks + eval_bbox URL；副标题展示范围"
+      "notes": "panelBaseline hidden；删除 initCompareMaps/sync；单图 initSingleMap"
     },
     {
       "id": "US-007",
-      "title": "旧 link_measures CSV 导入兼容",
-      "description": "作为维护人员，我希望旧版 link_measures.csv 仍可导入编辑，避免演示数据中断。",
+      "title": "交通扰动开关与地图 Δ 着色",
+      "description": "作为分析师，我希望用「交通扰动」按钮切换为方案减基准的差值地图着色。",
       "acceptanceCriteria": [
-        "parseLinkMeasuresRow 兼容 is_prohibited/has_congestion_fee 旧列；有 prohibited_lanes 或 fee_amount 时正确回显弹窗",
-        "旧数据时间为空时弹窗显示空，保存前须用户补填 start_time 与 duration",
-        "导出新 CSV 仅含新 schema 列（start_time、duration），不含 is_prohibited、has_congestion_fee",
-        "本地 python -m http.server 启动后导入旧 data/link_measures.csv 无控制台报错"
+        "#btnCompare 文案改为「交通扰动」；aria-pressed 表示 disturbanceMode 开关",
+        "关闭扰动：地图按方案绝对值与现有图例着色",
+        "开启扰动：地图按 currentMetric 的 plan−baseline 着色；图例至少 5 档 Δ（恶化/改善可区分）",
+        "切换 currentMetric 时扰动色带同步更新",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 7,
       "passes": true,
-      "notes": "normalizeLinkMeasure/parseLinkMeasuresCsv 兼容旧列"
+      "notes": "disturbanceMode + computeDeltaLegendItems + 交通扰动按钮"
+    },
+    {
+      "id": "US-008",
+      "title": "路段时序仅绘当前指标（含扰动 Δ）",
+      "description": "作为分析师，我希望时序图只显示当前选中指标，扰动模式下仅一条 Δ 曲线。",
+      "acceptanceCriteria": [
+        "renderTimeSeriesChart 仅绘制 currentMetric 对应系列，不绘制其它两指标",
+        "disturbanceMode 关闭：绘制「基准{指标}」「方案{指标}」2 条曲线",
+        "disturbanceMode 开启：绘制单条「{指标}扰动 Δ」曲线",
+        "切换 metric 或 disturbanceMode 时 300ms 内重绘",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": "renderTimeSeriesChart 单指标；扰动单条 Δ 曲线"
+    },
+    {
+      "id": "US-009",
+      "title": "费率/无禁行方案隐藏事故传播面板",
+      "description": "作为演示人员，我在收费评估或无事故措施的方案中不应看到事故传播第三列。",
+      "acceptanceCriteria": [
+        "plan_type===congestion_pricing 或 test_type===收费评估 时 #incidentPropagationPanel display:none",
+        "当前 simu_no 的 link_measures 无任何 prohibited_lanes 非空行时同样隐藏",
+        "simu_no=15 等有禁行措施的事故方案仍显示第三列",
+        "隐藏时 .results-dashboard grid 地图列扩展占满原第三列宽度",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 9,
+      "passes": true,
+      "notes": "shouldShowIncidentPanel；simu 16-18 收费评估演示；panel hidden"
+    },
+    {
+      "id": "US-010",
+      "title": "link-topology 左上/左/左下三路邻接",
+      "description": "作为开发者，我需要扩展上游识别为三条左侧相邻路段，以便事故传播图绘制四曲线。",
+      "acceptanceCriteria": [
+        "js/link-topology.js findUpstreamLinks 返回 upperLeftLinkId、leftLinkId、lowerLeftLinkId",
+        "规则：共享节点邻接且邻段中心 X 小于事故段；Y 分上/中/下各取最近一条",
+        "同一 link_id 重复时去重；无邻接方向返回 null",
+        "scripts/verify_upstream_links.py 或注释快照：simu_no=1/15 固定 link 输出可核对",
+        "Typecheck passes"
+      ],
+      "priority": 10,
+      "passes": true,
+      "notes": "upperLeft/left/lowerLeft；verify_upstream_links.py 快照"
+    },
+    {
+      "id": "US-011",
+      "title": "重写 gen_incident_speed_series 并再生 CSV",
+      "description": "作为演示数据工程师，我需要按新时间窗与三上游生成差异化 5min 速度序列。",
+      "acceptanceCriteria": [
+        "scripts/gen_incident_speed_series.py 按 link_measures.start_time/duration 计算窗口 [-60, duration*15+60] 分钟",
+        "role 列含 incident、upstream_upper_left、upstream_left、upstream_lower_left",
+        "事故段 t∈[0,durationMin] 速度显著下降；三上游延迟 5–20min 且 t<0 有 5–10% 预扰动，曲线不全重合",
+        "运行脚本更新 data/incident_speed_series.csv",
+        "docs/DATA_CSV.md incident_speed_series 节更新 role 与窗口说明",
+        "Typecheck passes"
+      ],
+      "priority": 11,
+      "passes": true,
+      "notes": "新 role 四上游；窗口 [-60,duration+60]（duration 分钟）；259 行 CSV"
+    },
+    {
+      "id": "US-012",
+      "title": "事故传播图新时间窗与高亮",
+      "description": "作为分析师，我希望事故传播图 X 轴为事故前 1h 至结束后 1h，浅色标事故持续时间。",
+      "acceptanceCriteria": [
+        "t0 优先 link_measures.start_time，其次 plans.event_time；副标题注明来源",
+        "X 轴范围 [-60, durationMin+60]；incidentImpactShadePlugin 高亮 [0, durationMin]",
+        "脚注文案为「浅色区域：事故持续时间（N 分钟）」",
+        "渲染最多 4 条曲线：事故实线 + 三上游不同线型/颜色",
+        "点击 ⛔ 或 incidentSelect 切换时 300ms 内更新图表",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 12,
+      "passes": true,
+      "notes": "动态 X 轴/浅色区；四曲线；t0 来自 start_time 或 event_time"
+    },
+    {
+      "id": "US-013",
+      "title": "文档与 AGENTS 同步 Page3 迭代",
+      "description": "作为协作者，我希望 README 与 AGENTS 反映 15min、交通扰动与新 URL 参数。",
+      "acceptanceCriteria": [
+        "data/README.md 含 gen 命令与 index.html?slot= 说明",
+        "AGENTS.md 补充 Page3：无时刻条、交通扰动、96 步 TIMEINT",
+        "docs/DATA_CSV.md incident 与 link_results 章节与实现一致（若 US-001/US-011 已部分更新则查漏补缺）",
+        "Typecheck passes"
+      ],
+      "priority": 13,
+      "passes": true,
+      "notes": "data/README、AGENTS、DATA_CSV §5.6 已同步"
     }
   ]
 }

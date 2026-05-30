@@ -9,12 +9,21 @@
   const INCIDENT_SPEED_CSV = "data/incident_speed_series.csv";
   const STORAGE_KEY = "pp803-plans-v1";
   const FALLBACK_RESULT_CSV = "link_results_1.csv";
-  const BATCH_SIZE = 200;
+  const BATCH_SIZE = 400;
   /** 结果 CSV/脚本版本，变更后递增以绕过浏览器缓存 */
   const DATA_CACHE_VERSION = "20260530";
   const SLOTS_PER_DAY = 96;
   const SLOT_SECONDS = 900;
   const DEFAULT_SLOT = 32;
+  /** Page3 方案合成：事件后泊松扰动 × 路段权重 × hop 衰减 */
+  const PLAN_POISSON_BASE = 0.12;
+  const PLAN_PERTURB_SCALE = 0.05;
+  const PLAN_HOP_DELAY_SLOTS = 1;
+  const PLAN_DECAY_RADIUS = 5;
+  const PLAN_DECAY_MAX_HOPS = 8;
+  const ROAD_WEIGHT = { main: 3, secondary: 2, branch: 1 };
+  const SIMU15_DEFAULT_EVENT_LINKS = [11086, 392];
+  const SIMU15_DEFAULT_EVENT_SLOT = 30;
 
   const METRIC_LABELS = {
     volume: "流量",
@@ -72,7 +81,10 @@
   let currentMetric = "speed";
   let disturbanceMode = false;
   let baselineRowsAll = [];
-  let planRowsAll = [];
+  let baselineRowsBySlot = null;
+  let perturbCtx = null;
+  let baselineMetricsBySlot = [];
+  let planMetricsBySlot = [];
   let sortedTimeints = [];
   let currentSlot = DEFAULT_SLOT;
   let timeSeriesChart = null;
@@ -372,11 +384,9 @@
     return normalized[currentSlot] || normalized[0];
   }
 
-  function aggregateResults(rows, timeintFilter) {
-    const tint = timeintFilter ? normTimeint(timeintFilter) : null;
+  function aggregateRows(rows) {
     const byLink = {};
     rows.forEach((row) => {
-      if (tint && normTimeint(getRowField(row, "TIMEINT")) !== tint) return;
       const linkId = parseInt(getRowField(row, "LINK_ID"), 10);
       if (isNaN(linkId)) return;
       const len = segmentLength(getRowField(row, "LINKEVALSEGMENT"));
@@ -433,30 +443,258 @@
     return out;
   }
 
+  function aggregateResults(rows, timeintFilter) {
+    const tint = timeintFilter ? normTimeint(timeintFilter) : null;
+    if (!tint) return aggregateRows(rows);
+    const filtered = [];
+    rows.forEach((row) => {
+      if (normTimeint(getRowField(row, "TIMEINT")) === tint) filtered.push(row);
+    });
+    return aggregateRows(filtered);
+  }
+
+  function indexRowsBySlot(rows) {
+    const bySlot = Array.from({ length: SLOTS_PER_DAY }, () => []);
+    rows.forEach((row) => {
+      const slot = slotFromTimeint(getRowField(row, "TIMEINT"));
+      if (slot >= 0 && slot < SLOTS_PER_DAY) bySlot[slot].push(row);
+    });
+    return bySlot;
+  }
+
+  function buildLinkAdjacency(links) {
+    const nodeToLinks = new Map();
+    links.forEach((l) => {
+      [l.from_node, l.to_node].forEach((node) => {
+        if (!nodeToLinks.has(node)) nodeToLinks.set(node, new Set());
+        nodeToLinks.get(node).add(l.link_id);
+      });
+    });
+    const adj = new Map();
+    links.forEach((l) => {
+      const neighbors = new Set();
+      [l.from_node, l.to_node].forEach((node) => {
+        const ids = nodeToLinks.get(node);
+        if (ids) ids.forEach((id) => { if (id !== l.link_id) neighbors.add(id); });
+      });
+      adj.set(l.link_id, neighbors);
+    });
+    return adj;
+  }
+
+  function multiSourceHopDist(sourceIds, adj, maxHops) {
+    const dist = new Map();
+    const q = [];
+    sourceIds.forEach((id) => {
+      const n = parseInt(id, 10);
+      if (isNaN(n)) return;
+      if (dist.has(n)) return;
+      dist.set(n, 0);
+      q.push(n);
+    });
+    let qi = 0;
+    while (qi < q.length) {
+      const u = q[qi++];
+      const d = dist.get(u);
+      if (d >= maxHops) continue;
+      const neighbors = adj.get(u);
+      if (!neighbors) continue;
+      neighbors.forEach((v) => {
+        if (!dist.has(v)) {
+          dist.set(v, d + 1);
+          q.push(v);
+        }
+      });
+    }
+    return dist;
+  }
+
+  function decayHopWeight(hop, radius) {
+    if (hop == null || hop < 0) return 0;
+    if (hop === 0) return 1;
+    return Math.max(0, 1 - (hop / radius) ** 1.2);
+  }
+
+  function linkRoadWeight(level) {
+    const lv = parseInt(level, 10);
+    if (lv === 1) return ROAD_WEIGHT.main;
+    if (lv === 2) return ROAD_WEIGHT.secondary;
+    return ROAD_WEIGHT.branch;
+  }
+
+  function seededUniform01(linkId, slot, salt) {
+    let h = (simuNo * 997 + linkId * 7919 + slot * 104729 + salt * 13) >>> 0;
+    h = ((h % 1000000) + 1000000) % 1000000;
+    return (h + 1) / 1000001;
+  }
+
+  /** 可复现 Poisson(λ)，Knuth 算法 */
+  function seededPoisson(lambda, linkId, slot) {
+    if (lambda <= 1e-9) return 0;
+    const L = Math.exp(-lambda);
+    let k = 0;
+    let p = 1;
+    let salt = 1;
+    while (p > L) {
+      k += 1;
+      p *= seededUniform01(linkId, slot, salt++);
+      if (salt > 64) break;
+    }
+    return k - 1;
+  }
+
+  /** 泊松偏离量 → 非负扰动幅度（约 5% 量级） */
+  function poissonPerturbMagnitude(linkId, slot, roadWeight, hopWeight) {
+    const lambda = PLAN_POISSON_BASE * roadWeight * hopWeight;
+    if (lambda <= 1e-9) return 0;
+    const k = seededPoisson(lambda, linkId, slot);
+    return Math.abs((k - lambda) / (lambda + 1)) * PLAN_PERTURB_SCALE;
+  }
+
+  /** 事故持续时长（分钟）→ 恢复步数（15min/slot，至少 4 步） */
+  function resolveEventRecoverySlots(measures) {
+    let maxMin = 60;
+    measures.forEach((m) => {
+      if (!m.is_prohibited || !m.duration) return;
+      const d = parseInt(m.duration, 10);
+      if (!isNaN(d) && d >= 1) maxMin = Math.max(maxMin, d);
+    });
+    return Math.max(4, Math.round(maxMin / 15));
+  }
+
+  /** 离事故越远，扰动生效越晚（每 hop 延迟 N 个 15min 步） */
+  function perturbDelaySlots(hop) {
+    if (hop == null || hop < 0) return SLOTS_PER_DAY;
+    return hop * PLAN_HOP_DELAY_SLOTS;
+  }
+
+  /** 事故发生后扰动最大（有效事件 slot 处为 1），随时间指数衰减 */
+  function perturbTimeWeight(slot, effectiveEventSlot, recoverySlots) {
+    const slotsSince = slot - effectiveEventSlot;
+    if (slotsSince < 0) return 0;
+    return Math.exp(-slotsSince / recoverySlots);
+  }
+
+  function resolvePlanEventSlot(measures, meta) {
+    const prohibited = measures.filter((m) => m.is_prohibited && m.start_time);
+    if (prohibited.length) {
+      return Math.min(...prohibited.map((m) => parseTimeToSlot(m.start_time)));
+    }
+    if (meta && meta.event_time) return parseTimeToSlot(meta.event_time);
+    return SIMU15_DEFAULT_EVENT_SLOT;
+  }
+
+  function resolvePerturbSourceLinks(measures) {
+    const prohibited = measures
+      .filter((m) => m.is_prohibited)
+      .map((m) => m.link_id);
+    if (prohibited.length) return prohibited;
+    const toll = measures.filter((m) => m.has_congestion_fee).map((m) => m.link_id);
+    if (toll.length) return toll;
+    return SIMU15_DEFAULT_EVENT_LINKS.slice();
+  }
+
+  function buildPerturbContext(measures, meta, links) {
+    const adj = buildLinkAdjacency(links);
+    const sourceLinks = resolvePerturbSourceLinks(measures);
+    const eventSlot = resolvePlanEventSlot(measures, meta);
+    const recoverySlots = resolveEventRecoverySlots(measures);
+    const hopDist = multiSourceHopDist(sourceLinks, adj, PLAN_DECAY_MAX_HOPS);
+
+    const hopWeightByLink = new Map();
+    const hopDistByLink = new Map();
+    const roadWeightByLink = new Map();
+    links.forEach((l) => {
+      const hop = hopDist.get(l.link_id);
+      hopDistByLink.set(l.link_id, hop);
+      hopWeightByLink.set(l.link_id, decayHopWeight(hop, PLAN_DECAY_RADIUS));
+      roadWeightByLink.set(l.link_id, linkRoadWeight(l.LEVEL));
+    });
+
+    return { eventSlot, recoverySlots, hopDistByLink, hopWeightByLink, roadWeightByLink };
+  }
+
+  function applyPerturbToLinkMetrics(metrics, linkId, slot, ctx) {
+    if (!metrics || !ctx) return metrics;
+    const hopW = ctx.hopWeightByLink.get(linkId) || 0;
+    if (hopW <= 0) return metrics;
+
+    const hop = ctx.hopDistByLink.get(linkId);
+    const effectiveEventSlot = ctx.eventSlot + perturbDelaySlots(hop);
+    if (slot < effectiveEventSlot) return metrics;
+
+    const roadW = ctx.roadWeightByLink.get(linkId) || ROAD_WEIGHT.branch;
+    const baseMag = poissonPerturbMagnitude(linkId, slot, roadW, hopW);
+    const timeW = perturbTimeWeight(slot, effectiveEventSlot, ctx.recoverySlots);
+    const mag = baseMag * timeW;
+
+    const out = {
+      volume: metrics.volume,
+      density: metrics.density,
+      speed: metrics.speed,
+      delay: metrics.delay
+    };
+    if (out.volume != null && out.volume > 0) out.volume = Math.max(0, out.volume * (1 - mag));
+    if (out.speed != null && out.speed > 0) out.speed = Math.max(5, out.speed * (1 - mag));
+    if (out.density != null && out.density > 0) out.density = Math.max(0, out.density * (1 + mag));
+    if (out.delay != null && out.delay > 0) out.delay = Math.max(0.1, out.delay * (1 + mag));
+    return out;
+  }
+
+  function buildPlanMetricsForSlot(slot, baselineMetrics, ctx) {
+    if (!ctx) return baselineMetrics;
+    const out = {};
+    Object.keys(baselineMetrics).forEach((id) => {
+      const linkId = parseInt(id, 10);
+      out[linkId] = applyPerturbToLinkMetrics(baselineMetrics[linkId], linkId, slot, ctx);
+    });
+    return out;
+  }
+
+  function ensureSlotMetrics(slot) {
+    if (baselineMetricsBySlot[slot] || !baselineRowsBySlot) return;
+    baselineMetricsBySlot[slot] = aggregateRows(baselineRowsBySlot[slot]);
+    planMetricsBySlot[slot] = buildPlanMetricsForSlot(
+      slot,
+      baselineMetricsBySlot[slot],
+      perturbCtx
+    );
+  }
+
+  async function precomputeAllSlotsAsync(prioritySlot) {
+    const order = [];
+    if (prioritySlot != null) order.push(prioritySlot);
+    for (let s = 0; s < SLOTS_PER_DAY; s++) {
+      if (s !== prioritySlot) order.push(s);
+    }
+    for (let i = 0; i < order.length; i++) {
+      ensureSlotMetrics(order[i]);
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
   function rebuildLinkMetrics() {
-    const tint = getCurrentTimeint();
-    baselineByLink = aggregateResults(baselineRowsAll, tint);
-    planByLink = aggregateResults(planRowsAll, tint);
-    if (Object.keys(planByLink).length === 0 && planRowsAll.length > 0) {
+    ensureSlotMetrics(currentSlot);
+    baselineByLink = baselineMetricsBySlot[currentSlot] || {};
+    planByLink = planMetricsBySlot[currentSlot] || {};
+    if (Object.keys(planByLink).length === 0 && baselineRowsAll.length > 0) {
       console.error(
         "当前时刻无匹配结果行",
-        tint,
+        getCurrentTimeint(),
         "slot",
         currentSlot,
         "样例 TIMEINT",
-        getRowField(planRowsAll[0], "TIMEINT")
+        getRowField(baselineRowsAll[0], "TIMEINT")
       );
     }
   }
 
-  function buildSlotSeriesForLink(linkId, rows) {
+  function buildSlotSeriesForLink(linkId, source) {
+    const bySlot = source === "baseline" ? baselineMetricsBySlot : planMetricsBySlot;
     const series = { volume: [], speed: [], delay: [] };
     for (let slot = 0; slot < SLOTS_PER_DAY; slot++) {
-      const tint = sortedTimeints.length
-        ? normTimeint(sortedTimeints[slot]) || slotToTimeint(slot)
-        : slotToTimeint(slot);
-      const agg = aggregateResults(rows, tint);
-      const m = agg[linkId];
+      ensureSlotMetrics(slot);
+      const m = bySlot[slot] && bySlot[slot][linkId];
       series.volume.push(m && m.volume != null ? m.volume : null);
       series.speed.push(m && m.speed != null ? m.speed : null);
       series.delay.push(m && m.delay != null ? m.delay : null);
@@ -470,8 +708,7 @@
 
   function getSlotSeries(linkId, source) {
     const cache = source === "baseline" ? slotCacheBaseline : slotCachePlan;
-    const rows = source === "baseline" ? baselineRowsAll : planRowsAll;
-    if (!cache[linkId]) cache[linkId] = buildSlotSeriesForLink(linkId, rows);
+    if (!cache[linkId]) cache[linkId] = buildSlotSeriesForLink(linkId, source);
     return cache[linkId];
   }
 
@@ -550,6 +787,23 @@
     if (labelEl) labelEl.textContent = formatSlotLabel(currentSlot);
   }
 
+  function applySlotFromClientX(clientX) {
+    if (!timeSeriesChart) return;
+    const canvas = timeSeriesChart.canvas;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const inX =
+      x >= timeSeriesChart.chartArea.left &&
+      x <= timeSeriesChart.chartArea.right;
+    const clampedX = Math.max(
+      timeSeriesChart.chartArea.left,
+      Math.min(timeSeriesChart.chartArea.right, x)
+    );
+    setCurrentSlot(slotAtChartPixel(timeSeriesChart, inX ? x : clampedX), {
+      chartOnly: true
+    });
+  }
+
   function bindChartScrubberDrag() {
     if (chartScrubberBound) return;
     const scrubber = document.getElementById("chartTimeScrubber");
@@ -559,23 +813,6 @@
     chartScrubberBound = true;
 
     let dragging = false;
-
-    const applySlotFromClientX = (clientX) => {
-      if (!timeSeriesChart) return;
-      const canvas = timeSeriesChart.canvas;
-      const rect = canvas.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const inX =
-        x >= timeSeriesChart.chartArea.left &&
-        x <= timeSeriesChart.chartArea.right;
-      const clampedX = Math.max(
-        timeSeriesChart.chartArea.left,
-        Math.min(timeSeriesChart.chartArea.right, x)
-      );
-      setCurrentSlot(slotAtChartPixel(timeSeriesChart, inX ? x : clampedX), {
-        chartOnly: true
-      });
-    };
 
     const stopDrag = () => {
       if (!dragging) return;
@@ -932,6 +1169,38 @@
       ];
     }
 
+    if (metric === "speed") {
+      const colors = ["#cc0000", "#ff8800", "#cccc00", "#88cc00", "#00aa00"];
+      const spread = values[values.length - 1] - values[0];
+      if (spread < 1e-9) {
+        return [
+          {
+            label: values[0].toFixed(1),
+            color: colors[2],
+            min: -Infinity,
+            max: Infinity
+          }
+        ];
+      }
+      const cuts = [0.1, 0.3, 0.5, 0.7, 0.9].map((p) => quantile(values, p));
+      for (let i = 1; i < cuts.length; i++) {
+        if (cuts[i] <= cuts[i - 1]) cuts[i] = cuts[i - 1] + spread * 0.05;
+      }
+      const items = [];
+      for (let i = 0; i < 5; i++) {
+        const min = i === 0 ? -Infinity : cuts[i - 1];
+        const max = i === 4 ? Infinity : cuts[i];
+        const label =
+          i === 0
+            ? `<${cuts[0].toFixed(1)}`
+            : i === 4
+              ? `≥${cuts[3].toFixed(1)}`
+              : `${cuts[i - 1].toFixed(1)}–${cuts[i].toFixed(1)}`;
+        items.push({ label, color: colors[i], min, max });
+      }
+      return items;
+    }
+
     const colors = ["#00aa00", "#88cc00", "#cccc00", "#ff8800", "#cc0000"];
     const cuts = [0, 0.2, 0.4, 0.6, 0.8].map((p) => quantile(values, p));
     const top = values[values.length - 1];
@@ -961,40 +1230,68 @@
     return items;
   }
 
+  function formatDeltaLegendLabel(metric, minDelta, maxDelta, isFirst, isLast) {
+    const u = metric === "delay" ? "s" : "";
+    const fmt = (v) => {
+      if (!isFinite(v)) return "—";
+      const n = metric === "delay" ? v.toFixed(1) : v.toFixed(2);
+      return u ? `${n}${u}` : n;
+    };
+    if (isFirst) return `<${fmt(maxDelta)}`;
+    if (isLast) return `≥${fmt(minDelta)}`;
+    return `${fmt(minDelta)}–${fmt(maxDelta)}`;
+  }
+
+  function deltaLegendColors(metric) {
+    const greenToRed = ["#00aa00", "#88cc00", "#cccc00", "#ff8800", "#cc0000"];
+    if (metric === "speed" || metric === "volume") {
+      return greenToRed.slice().reverse();
+    }
+    return greenToRed;
+  }
+
   function computeDeltaLegendItems(metric) {
-    const values = [];
+    const deltas = [];
     Object.keys(planByLink).forEach((id) => {
       const linkId = parseInt(id, 10);
       if (!isLinkInEvalArea(linkId)) return;
-      const p = getMetricValue(getLinkMetrics(planByLink, linkId), metric);
-      const b = getMetricValue(getLinkMetrics(baselineByLink, linkId), metric);
-      if (p != null && b != null && !isNaN(p) && !isNaN(b)) values.push(p - b);
+      const delta = getLinkDeltaValue(linkId, metric);
+      if (delta != null && !isNaN(delta)) deltas.push(delta);
     });
-    values.sort((a, b) => a - b);
-    if (!values.length) return LEGEND_CONFIG[metric].items;
-    const colors = ["#00aa00", "#88cc00", "#cccc00", "#ff8800", "#cc0000"];
+    deltas.sort((a, b) => a - b);
+    const colors = deltaLegendColors(metric);
+    const smoothColor = "#00aa00";
+    if (!deltas.length) {
+      return [{ label: "≈0", color: smoothColor, min: -Infinity, max: Infinity }];
+    }
+
+    const spread = deltas[deltas.length - 1] - deltas[0];
+    if (spread < 1e-9) {
+      return [{ label: "≈0", color: smoothColor, min: -Infinity, max: Infinity }];
+    }
+
     const cuts = [
-      quantile(values, 0.1),
-      quantile(values, 0.3),
-      quantile(values, 0.5),
-      quantile(values, 0.7),
-      quantile(values, 0.9)
+      quantile(deltas, 0.1),
+      quantile(deltas, 0.3),
+      quantile(deltas, 0.5),
+      quantile(deltas, 0.7),
+      quantile(deltas, 0.9)
     ];
+    for (let i = 1; i < cuts.length; i++) {
+      if (cuts[i] <= cuts[i - 1]) cuts[i] = cuts[i - 1] + spread * 0.05;
+    }
+
     const items = [];
     for (let i = 0; i < 5; i++) {
       const min = i === 0 ? -Infinity : cuts[i - 1];
       const max = i === 4 ? Infinity : cuts[i];
-      const label =
-        i === 0
-          ? `<${cuts[0].toFixed(1)}`
-          : i === 4
-            ? `≥${cuts[3].toFixed(1)}`
-            : `${cuts[i - 1].toFixed(1)}–${cuts[i].toFixed(1)}`;
-      items.push({ label, color: colors[i], min, max: i === 4 ? Infinity : max });
+      items.push({
+        label: formatDeltaLegendLabel(metric, min, max, i === 0, i === 4),
+        color: colors[i],
+        min,
+        max
+      });
     }
-    items[0].max = cuts[0];
-    items[4].min = cuts[3];
-    items[4].label = `≥${cuts[3].toFixed(1)}`;
     return items;
   }
 
@@ -1018,6 +1315,23 @@
     const b = getMetricValue(getLinkMetrics(baselineByLink, linkId), metric);
     if (p == null || b == null || isNaN(p) || isNaN(b)) return null;
     return p - b;
+  }
+
+  function styleForDeltaValue(delta, legendItems) {
+    if (delta == null || isNaN(delta)) {
+      return { color: "#bbbbbb", weight: 2 };
+    }
+    const items = legendItems || activeLegendItems;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.max === Infinity && delta >= it.min) {
+        return { color: it.color, weight: 3 };
+      }
+      if (delta >= it.min && delta < it.max) {
+        return { color: it.color, weight: 3 };
+      }
+    }
+    return { color: items[items.length - 1].color, weight: 3 };
   }
 
   function styleForValue(value, metric, legendItems) {
@@ -1053,8 +1367,8 @@
       return { color: "#c5c5c5", weight: 2, opacity: 0.7 };
     }
     if (disturbanceMode) {
-      const v = getLinkDeltaValue(linkId, currentMetric);
-      return styleForValue(v, currentMetric, activeLegendItems);
+      const delta = getLinkDeltaValue(linkId, currentMetric);
+      return styleForDeltaValue(delta, activeLegendItems);
     }
     const src = dataSource === "baseline" ? baselineByLink : planByLink;
     const items =
@@ -1141,8 +1455,65 @@
   function incidentDurationMinutes(linkId) {
     const m = getMeasureForLink(linkId);
     const d = m && m.duration ? parseInt(m.duration, 10) : NaN;
-    if (!isNaN(d) && d >= 1) return d;
+    /* duration 为用户在 Page2 输入的时:分（存为分钟），对齐 15min 步长 */
+    if (!isNaN(d) && d >= 1) return Math.max(15, Math.round(d / 15) * 15);
     return 60;
+  }
+
+  function parseTimeToSlot(timeStr) {
+    const m = String(timeStr || "").match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return currentSlot;
+    const h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    if (isNaN(h) || isNaN(min)) return currentSlot;
+    return Math.min(SLOTS_PER_DAY - 1, Math.max(0, h * 4 + Math.round(min / 15)));
+  }
+
+  function speedAtIncidentOffset(baseSpeed, role, offsetMin, durationMin, lagMin) {
+    const normal = Math.max(20, Math.min(80, baseSpeed * 1.05));
+    const t = offsetMin - lagMin;
+    if (role === "incident") {
+      if (t < -30) return normal;
+      if (t < 0) return normal * (1.0 - 0.08 * (1.0 + t / 30.0));
+      if (t <= durationMin) {
+        const drop = 0.35 + 0.45 * (1.0 - t / Math.max(durationMin, 1));
+        return normal * drop;
+      }
+      if (t <= durationMin + 45) {
+        const recover = (t - durationMin) / 45.0;
+        return normal * (0.35 + 0.65 * recover);
+      }
+      return normal;
+    }
+    const pre = role === "upstream_upper_left" ? 0.92 : role === "upstream_left" ? 0.95 : 0.88;
+    if (t < -20) return normal;
+    if (t < 0) return normal * (1.0 - (1.0 - pre) * (1.0 + t / 20.0));
+    if (t <= durationMin + 20) {
+      const depth = role === "upstream_upper_left" ? 0.78 : role === "upstream_left" ? 0.84 : 0.8;
+      const mid = durationMin * 0.45;
+      if (t <= mid) return normal * (1.0 - (1.0 - depth) * (t / Math.max(mid, 1)));
+      return normal * (depth + (1.0 - depth) * ((t - mid) / Math.max(durationMin - mid, 1)));
+    }
+    return normal * 0.98;
+  }
+
+  function synthesizeIncidentSpeedPoints(linkId, role, durationMin, lagMin, windowMin, windowMax, t0Str) {
+    const planS = getSlotSeries(linkId, "plan");
+    if (!planS || !planS.speed) return [];
+    const startSlot = parseTimeToSlot(t0Str);
+    const pts = [];
+    for (let off = windowMin; off <= windowMax; off += 5) {
+      const slot = startSlot + Math.round((off - lagMin) / 15);
+      const idx = Math.min(SLOTS_PER_DAY - 1, Math.max(0, slot));
+      let base = planS.speed[idx];
+      if (base == null || isNaN(base)) {
+        const neighbors = planS.speed.filter((v) => v != null && !isNaN(v));
+        base = neighbors.length ? neighbors[0] : 40;
+      }
+      const y = speedAtIncidentOffset(base, role, off, durationMin, lagMin);
+      pts.push({ x: off, y: Math.round(y * 100) / 100 });
+    }
+    return pts;
   }
 
   function resolveIncidentT0(linkId) {
@@ -1259,10 +1630,21 @@
     const warnings = [];
     const usedLinks = new Set();
 
-    function addSeries(linkId, role, label, color, borderDash) {
+    function addSeries(linkId, role, label, color, borderDash, lagMin) {
       if (linkId == null || usedLinks.has(linkId)) return;
       usedLinks.add(linkId);
-      const pts = getIncidentSeries(simuNo, linkId, role);
+      let pts = getIncidentSeries(simuNo, linkId, role);
+      if (!pts.length) {
+        pts = synthesizeIncidentSpeedPoints(
+          linkId,
+          role,
+          durationMin,
+          lagMin,
+          incidentWindowMin,
+          incidentWindowMax,
+          t0Label
+        );
+      }
       if (!pts.length) {
         warnings.push(`L${linkId} 无数据`);
         return;
@@ -1285,28 +1667,32 @@
       "incident",
       `事故 ${selectedIncidentLinkId}`,
       "rgb(220, 53, 69)",
-      []
+      [],
+      0
     );
     addSeries(
       upstream.upperLeftLinkId,
       "upstream_upper_left",
       `上游-左上 ${upstream.upperLeftLinkId}`,
       "rgb(54, 162, 235)",
-      [6, 4]
+      [6, 4],
+      8
     );
     addSeries(
       upstream.leftLinkId,
       "upstream_left",
       `上游-左 ${upstream.leftLinkId}`,
       "rgb(37, 99, 168)",
-      [8, 4]
+      [8, 4],
+      12
     );
     addSeries(
       upstream.lowerLeftLinkId,
       "upstream_lower_left",
       `上游-左下 ${upstream.lowerLeftLinkId}`,
       "rgb(100, 181, 246)",
-      [2, 3]
+      [2, 3],
+      18
     );
 
     panel.classList.add("has-chart");
@@ -1790,8 +2176,15 @@
       throw new Error("请使用 python -m http.server 启动后访问，勿用 file://");
     }
     simuNo = getSimuNoFromUrl();
-    planMeta = await loadPlan(simuNo);
-    const measureRowsPre = await loadLinkMeasures(simuNo);
+    const [planMetaLoaded, measureRowsPre, linkRows, baseRows, incidentSpeedRows] =
+      await Promise.all([
+        loadPlan(simuNo),
+        loadLinkMeasures(simuNo),
+        loadCSV(BASE_LINK_CSV),
+        loadCSV(BASELINE_CSV),
+        loadCSV(INCIDENT_SPEED_CSV).catch(() => [])
+      ]);
+    planMeta = planMetaLoaded;
     if (planMeta && measureRowsPre.length > 0) {
       const fromMeasure = measureRowsPre.find((m) => m.RESULT_FILE);
       if (fromMeasure && fromMeasure.RESULT_FILE) {
@@ -1810,12 +2203,6 @@
     document.getElementById("pageSubtitle").textContent =
       `${planMeta.name}（simu_no=${simuNo}）`;
 
-    const [linkRows, baseRows, planRows, incidentSpeedRows] = await Promise.all([
-      loadCSV(BASE_LINK_CSV),
-      loadCSV(BASELINE_CSV),
-      loadPlanResultRows(planMeta.result_file),
-      loadCSV(INCIDENT_SPEED_CSV).catch(() => [])
-    ]);
     const measureRows = measureRowsPre;
 
     baseLinks = linkRows
@@ -1824,6 +2211,7 @@
         from_node: parseInt(row.from_node, 10),
         to_node: parseInt(row.to_node, 10),
         NUMLANES: row.NUMLANES ? parseInt(row.NUMLANES, 10) : 0,
+        LEVEL: row.LEVEL !== "" && row.LEVEL != null ? parseInt(row.LEVEL, 10) : 0,
         coords: parseWKT(row.wkt_geom || "")
       }))
       .filter((l) => l.coords.length >= 2 && !isNaN(l.link_id));
@@ -1842,16 +2230,17 @@
     }
 
     validateResultsRows(baseRows, "基准结果");
-    validateResultsRows(planRows, "方案结果");
 
     baselineRowsAll = baseRows;
-    planRowsAll = planRows;
-    sortedTimeints = parseSortedTimeints(
-      baselineRowsAll.length ? baselineRowsAll : planRowsAll
-    );
+    baselineRowsBySlot = indexRowsBySlot(baseRows);
+    sortedTimeints = parseSortedTimeints(baselineRowsAll);
     currentSlot = getSlotFromUrl();
     slotCacheBaseline = {};
     slotCachePlan = {};
+    baselineMetricsBySlot = [];
+    planMetricsBySlot = [];
+    perturbCtx = buildPerturbContext(measureRows, planMeta, baseLinks);
+    ensureSlotMetrics(currentSlot);
     rebuildLinkMetrics();
 
     linkMeasures = measureRows;
@@ -1875,6 +2264,7 @@
     bindIncidentSelect();
     updateDisturbanceButton();
     await setViewMode();
+    precomputeAllSlotsAsync(currentSlot);
     if (shouldShowIncidentPanel()) {
       const incidentLinks = getProhibitedIncidentLinks();
       if (incidentLinks.length > 0) {

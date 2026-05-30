@@ -1592,7 +1592,7 @@
       return startRow + `
           <div class="link-popup-row">
             <label>持续时间</label>
-            <input type="time" class="pop-duration-time" value="${escapeHtml(durVal)}" step="60" />
+            <input type="time" class="pop-duration-time" value="${escapeHtml(durVal)}" step="900" />
           </div>`;
     }
 
@@ -1639,7 +1639,8 @@
         return { start_time, duration: "" };
       }
       const duration = durEl ? durationTimeToMinutes(durEl.value.trim()) : NaN;
-      return { start_time, duration };
+      const snapped = !isNaN(duration) ? Math.max(15, Math.round(duration / 15) * 15) : NaN;
+      return { start_time, duration: snapped };
     }
 
     function bindLinkPopupEvents(linkId, link, popupRoot) {

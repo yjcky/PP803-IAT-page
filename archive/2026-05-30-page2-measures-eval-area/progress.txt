@@ -1,0 +1,22 @@
+## Codebase Patterns
+
+- 纯静态 HTML+JS，无 package.json；质量检查：`python -m http.server` + 浏览器无控制台报错
+- Page2：`plans.html` view-create；措施 localStorage + `data/link_measures.csv`
+- 结果页：`index.html?simu_no=N&eval_bbox=...` + `js/map-results.js`
+
+---
+
+## Ralph: page2-measures-eval-area
+
+## 2026-05-29 — US-001～US-007 — Page2 措施与评估区域
+
+- link_measures 新列：start_time、duration；导出移除 is_prohibited/has_congestion_fee
+- 路段弹窗：禁行车道下拉 1–3、开始时间、持续时间；去掉禁行/收费开关
+- 右栏按 test_type 分块展示禁行/收费措施
+- 预测与「绘制评估区域」按钮移入方案基本信息；Page2 满屏无滚动
+- map-overview.js：矩形框选 + eval 高亮；预测 URL 带 eval_bbox
+- map-results.js：getDisplayLinks() 按 eval_bbox 过滤绘制
+
+**Learnings**
+- 评估区域仅 URL 传参，不写 CSV；框选与 Leaflet CRS.Simple 坐标一致（lng=x, lat=y）
+- 旧 CSV 导入：normalizeLinkMeasure 从 is_prohibited/has_congestion_fee 迁移

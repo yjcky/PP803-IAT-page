@@ -43,7 +43,7 @@ def load_prohibited_by_simu() -> dict[int, list[dict]]:
             duration_min = 60
             if duration_raw:
                 try:
-                    duration_min = max(15, int(duration_raw))
+                    duration_min = max(15, round(int(duration_raw) / 15) * 15)
                 except ValueError:
                     duration_min = 60
             start_time = str(row.get("start_time", "")).strip()

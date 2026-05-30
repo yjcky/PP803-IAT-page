@@ -37,25 +37,33 @@ MEDIAN_SPD = 34.12
 MEDIAN_DELAY = 48.0  # seconds (link-level typical)
 
 
+def upsample_hourly_to_slots(hourly: list[float], steps: int = SLOTS_PER_DAY) -> list[float]:
+    """Hold each hourly value for 4× 15min slots (0–24h coverage)."""
+    per_hour = steps // 24
+    out: list[float] = []
+    for v in hourly:
+        out.extend([v] * per_hour)
+    return out[:steps]
+
+
 def build_diurnal_profile(steps: int = SLOTS_PER_DAY, seed: int = SEED) -> dict[str, list[float]]:
-    """Normalized flow/speed/delay in [0,1]; bimodal AM/PM peaks."""
+    """Normalized flow/speed/delay in [0,1]; 24h bimodal curve, 15min-sampled."""
     rng = random.Random(seed)
 
     def gauss(h: float, center: float, width: float, amp: float) -> float:
         return amp * math.exp(-0.5 * ((h - center) / width) ** 2)
 
-    flow = []
-    for slot in range(steps):
-        h = slot / (steps / 24.0)
+    hourly_flow = []
+    for hour in range(24):
+        am = gauss(hour, 8.0, 1.6, 1.0)
+        pm = gauss(hour, 18.0, 1.6, 0.95)
+        midday = 0.42 if 9 <= hour <= 15 else 0.0
         night = 0.12
-        am = gauss(h, 8.0, 1.6, 1.0)
-        pm = gauss(h, 18.0, 1.6, 0.95)
-        midday = 0.42 if 9 <= h <= 15 else 0.0
-        v = night + am + pm + midday
-        flow.append(v)
+        hourly_flow.append(night + am + pm + midday)
 
-    fmin, fmax = min(flow), max(flow)
-    flow = [(f - fmin) / (fmax - fmin) for f in flow]
+    hfmin, hfmax = min(hourly_flow), max(hourly_flow)
+    hourly_flow = [(f - hfmin) / (hfmax - hfmin) for f in hourly_flow]
+    flow = upsample_hourly_to_slots(hourly_flow, steps)
 
     speed = []
     for slot, fv in enumerate(flow):
