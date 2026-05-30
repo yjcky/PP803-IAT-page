@@ -32,6 +32,21 @@
     delay: "延误"
   };
 
+  const DELTA_NEAR_ZERO = {
+    speed: 0.05,
+    delay: 0.1,
+    volume: 1,
+    density: 0.05
+  };
+
+  /** 扰动模式固定分档：Δ≈0 为绿，越堵/越慢越红 */
+  const DELTA_LEGEND_FIXED = {
+    speed: { cuts: [-0.8, -0.4, -0.05, 0.05], reverse: true },
+    volume: { cuts: [-800, -400, -50, 50], reverse: true },
+    delay: { cuts: [5, 15, 30, 60], reverse: false },
+    density: { cuts: [-2, -0.5, 0.5, 2], reverse: false }
+  };
+
   const LEGEND_CONFIG = {
     speed: {
       title: "速度 (km/h)",
@@ -97,6 +112,10 @@
   let planEventTimeIsDefault = false;
   let incidentSelectBound = false;
   let chartScrubberBound = false;
+  let mapSlotRefreshRaf = 0;
+  let chartScrubDragging = false;
+  let linkDrawGeneration = 0;
+  let mapPaintFrame = null;
   let incidentShadeEndMin = 60;
   let incidentWindowMin = -60;
   let incidentWindowMax = 120;
@@ -594,6 +613,16 @@
     return SIMU15_DEFAULT_EVENT_LINKS.slice();
   }
 
+  function cloneLinkMetrics(metrics) {
+    if (!metrics) return metrics;
+    return {
+      volume: metrics.volume,
+      density: metrics.density,
+      speed: metrics.speed,
+      delay: metrics.delay
+    };
+  }
+
   function buildPerturbContext(measures, meta, links) {
     const adj = buildLinkAdjacency(links);
     const sourceLinks = resolvePerturbSourceLinks(measures);
@@ -615,18 +644,19 @@
   }
 
   function applyPerturbToLinkMetrics(metrics, linkId, slot, ctx) {
-    if (!metrics || !ctx) return metrics;
+    if (!metrics || !ctx) return cloneLinkMetrics(metrics);
     const hopW = ctx.hopWeightByLink.get(linkId) || 0;
-    if (hopW <= 0) return metrics;
+    if (hopW <= 0) return cloneLinkMetrics(metrics);
 
     const hop = ctx.hopDistByLink.get(linkId);
     const effectiveEventSlot = ctx.eventSlot + perturbDelaySlots(hop);
-    if (slot < effectiveEventSlot) return metrics;
+    if (slot < effectiveEventSlot) return cloneLinkMetrics(metrics);
 
     const roadW = ctx.roadWeightByLink.get(linkId) || ROAD_WEIGHT.branch;
     const baseMag = poissonPerturbMagnitude(linkId, slot, roadW, hopW);
     const timeW = perturbTimeWeight(slot, effectiveEventSlot, ctx.recoverySlots);
     const mag = baseMag * timeW;
+    if (mag < 1e-6) return cloneLinkMetrics(metrics);
 
     const out = {
       volume: metrics.volume,
@@ -641,24 +671,39 @@
     return out;
   }
 
+  function cloneMetricsMap(byLink) {
+    const out = {};
+    Object.keys(byLink || {}).forEach((id) => {
+      out[id] = cloneLinkMetrics(byLink[id]);
+    });
+    return out;
+  }
+
   function buildPlanMetricsForSlot(slot, baselineMetrics, ctx) {
-    if (!ctx) return baselineMetrics;
     const out = {};
     Object.keys(baselineMetrics).forEach((id) => {
       const linkId = parseInt(id, 10);
+      if (!ctx) {
+        out[linkId] = cloneLinkMetrics(baselineMetrics[id]);
+        return;
+      }
       out[linkId] = applyPerturbToLinkMetrics(baselineMetrics[linkId], linkId, slot, ctx);
     });
     return out;
   }
 
   function ensureSlotMetrics(slot) {
-    if (baselineMetricsBySlot[slot] || !baselineRowsBySlot) return;
-    baselineMetricsBySlot[slot] = aggregateRows(baselineRowsBySlot[slot]);
-    planMetricsBySlot[slot] = buildPlanMetricsForSlot(
-      slot,
-      baselineMetricsBySlot[slot],
-      perturbCtx
-    );
+    if (!baselineRowsBySlot) return;
+    if (!baselineMetricsBySlot[slot]) {
+      baselineMetricsBySlot[slot] = aggregateRows(baselineRowsBySlot[slot]);
+    }
+    if (!planMetricsBySlot[slot]) {
+      planMetricsBySlot[slot] = buildPlanMetricsForSlot(
+        slot,
+        baselineMetricsBySlot[slot],
+        perturbCtx
+      );
+    }
   }
 
   async function precomputeAllSlotsAsync(prioritySlot) {
@@ -675,8 +720,8 @@
 
   function rebuildLinkMetrics() {
     ensureSlotMetrics(currentSlot);
-    baselineByLink = baselineMetricsBySlot[currentSlot] || {};
-    planByLink = planMetricsBySlot[currentSlot] || {};
+    baselineByLink = cloneMetricsMap(baselineMetricsBySlot[currentSlot]);
+    planByLink = cloneMetricsMap(planMetricsBySlot[currentSlot]);
     if (Object.keys(planByLink).length === 0 && baselineRowsAll.length > 0) {
       console.error(
         "当前时刻无匹配结果行",
@@ -787,6 +832,22 @@
     if (labelEl) labelEl.textContent = formatSlotLabel(currentSlot);
   }
 
+  function flushMapForCurrentSlot() {
+    if (mapSlotRefreshRaf) {
+      cancelAnimationFrame(mapSlotRefreshRaf);
+      mapSlotRefreshRaf = 0;
+    }
+    paintMapForCurrentSlot();
+  }
+
+  function scheduleMapSlotRefresh() {
+    if (mapSlotRefreshRaf) cancelAnimationFrame(mapSlotRefreshRaf);
+    mapSlotRefreshRaf = requestAnimationFrame(() => {
+      mapSlotRefreshRaf = 0;
+      paintMapForCurrentSlot();
+    });
+  }
+
   function applySlotFromClientX(clientX) {
     if (!timeSeriesChart) return;
     const canvas = timeSeriesChart.canvas;
@@ -800,7 +861,8 @@
       Math.min(timeSeriesChart.chartArea.right, x)
     );
     setCurrentSlot(slotAtChartPixel(timeSeriesChart, inX ? x : clampedX), {
-      chartOnly: true
+      chartOnly: true,
+      scrubbing: chartScrubDragging
     });
   }
 
@@ -817,12 +879,15 @@
     const stopDrag = () => {
       if (!dragging) return;
       dragging = false;
+      chartScrubDragging = false;
       wrap.classList.remove("is-scrubbing");
+      flushMapForCurrentSlot();
     };
 
     const startDrag = (e) => {
       if (!timeSeriesChart) return;
       dragging = true;
+      chartScrubDragging = true;
       wrap.classList.add("is-scrubbing");
       if (e.pointerId != null && handle.setPointerCapture) {
         handle.setPointerCapture(e.pointerId);
@@ -865,6 +930,7 @@
       );
       if (Math.abs(x - lineX) > 14) return;
       dragging = true;
+      chartScrubDragging = true;
       wrap.classList.add("is-scrubbing");
       applySlotFromClientX(e.clientX);
       e.preventDefault();
@@ -887,8 +953,13 @@
     currentSlot = ns;
     updateSlotUi();
     if (slotChanged) {
-      rebuildLinkMetrics();
-      refreshMapStyles();
+      slotCacheBaseline = {};
+      slotCachePlan = {};
+      if (opts.scrubbing) {
+        scheduleMapSlotRefresh();
+      } else {
+        flushMapForCurrentSlot();
+      }
     }
     if (timeSeriesChart && selectedChartLinkId != null && opts.chartOnly) {
       updateChartHourHighlight();
@@ -1002,10 +1073,12 @@
     const datasets = [];
 
     if (disturbanceMode) {
+      const eps = DELTA_NEAR_ZERO[metric] != null ? DELTA_NEAR_ZERO[metric] : 0.01;
       const delta = planArr.map((v, i) => {
         const b = baseArr[i];
         if (v == null || b == null || isNaN(v) || isNaN(b)) return null;
-        return v - b;
+        const d = v - b;
+        return Math.abs(d) < eps ? 0 : d;
       });
       datasets.push({
         label: `${metricLabel}扰动 Δ`,
@@ -1250,7 +1323,29 @@
     return greenToRed;
   }
 
+  function buildFixedDeltaLegendItems(metric) {
+    const spec = DELTA_LEGEND_FIXED[metric] || DELTA_LEGEND_FIXED.speed;
+    const colors = deltaLegendColors(metric);
+    const cuts = spec.cuts;
+    const items = [];
+    for (let i = 0; i < 5; i++) {
+      const min = i === 0 ? -Infinity : cuts[i - 1];
+      const max = i === 4 ? Infinity : cuts[i];
+      items.push({
+        label: formatDeltaLegendLabel(metric, min, max, i === 0, i === 4),
+        color: colors[i],
+        min,
+        max
+      });
+    }
+    return items;
+  }
+
   function computeDeltaLegendItems(metric) {
+    if (DELTA_LEGEND_FIXED[metric]) {
+      return buildFixedDeltaLegendItems(metric);
+    }
+
     const deltas = [];
     Object.keys(planByLink).forEach((id) => {
       const linkId = parseInt(id, 10);
@@ -1310,24 +1405,43 @@
     activeLegendItems = activeLegendItemsPlan;
   }
 
+  function getFrameMetricsByLink() {
+    if (mapPaintFrame) {
+      return { plan: mapPaintFrame.planByLink, baseline: mapPaintFrame.baselineByLink };
+    }
+    return { plan: planByLink, baseline: baselineByLink };
+  }
+
   function getLinkDeltaValue(linkId, metric) {
-    const p = getMetricValue(getLinkMetrics(planByLink, linkId), metric);
-    const b = getMetricValue(getLinkMetrics(baselineByLink, linkId), metric);
+    const frame = getFrameMetricsByLink();
+    const p = getMetricValue(getLinkMetrics(frame.plan, linkId), metric);
+    const b = getMetricValue(getLinkMetrics(frame.baseline, linkId), metric);
     if (p == null || b == null || isNaN(p) || isNaN(b)) return null;
-    return p - b;
+    let delta = p - b;
+    const eps = DELTA_NEAR_ZERO[metric] != null ? DELTA_NEAR_ZERO[metric] : 0.01;
+    if (Math.abs(delta) < eps) return 0;
+    return delta;
+  }
+
+  function deltaFitsBin(delta, min, max, isLast) {
+    if (isLast || max === Infinity) return delta >= min;
+    if (min === -Infinity) return delta < max;
+    return delta >= min && delta <= max;
   }
 
   function styleForDeltaValue(delta, legendItems) {
     if (delta == null || isNaN(delta)) {
       return { color: "#bbbbbb", weight: 2 };
     }
+    const eps = DELTA_NEAR_ZERO[currentMetric] != null ? DELTA_NEAR_ZERO[currentMetric] : 0.01;
+    if (Math.abs(delta) < eps) {
+      return { color: "#00aa00", weight: 3 };
+    }
     const items = legendItems || activeLegendItems;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      if (it.max === Infinity && delta >= it.min) {
-        return { color: it.color, weight: 3 };
-      }
-      if (delta >= it.min && delta < it.max) {
+      const isLast = i === items.length - 1;
+      if (deltaFitsBin(delta, it.min, it.max, isLast)) {
         return { color: it.color, weight: 3 };
       }
     }
@@ -1367,10 +1481,12 @@
       return { color: "#c5c5c5", weight: 2, opacity: 0.7 };
     }
     if (disturbanceMode) {
+      const legendItems = mapPaintFrame ? mapPaintFrame.legendItems : activeLegendItems;
       const delta = getLinkDeltaValue(linkId, currentMetric);
-      return styleForDeltaValue(delta, activeLegendItems);
+      return styleForDeltaValue(delta, legendItems);
     }
-    const src = dataSource === "baseline" ? baselineByLink : planByLink;
+    const frame = getFrameMetricsByLink();
+    const src = dataSource === "baseline" ? frame.baseline : frame.plan;
     const items =
       dataSource === "baseline" ? activeLegendItemsBaseline : activeLegendItemsPlan;
     const v = getMetricValue(getLinkMetrics(src, linkId), currentMetric);
@@ -1839,29 +1955,59 @@
   function applyStylesToMap(polylineMap, dataSource) {
     Object.keys(polylineMap).forEach((id) => {
       const pl = polylineMap[id];
+      if (!pl) return;
       const s = styleForLink(parseInt(id, 10), dataSource);
-      pl.setStyle({ color: s.color, weight: s.weight, opacity: s.opacity != null ? s.opacity : 1 });
+      pl.setStyle({
+        color: s.color,
+        weight: s.weight,
+        opacity: s.opacity != null ? s.opacity : 1
+      });
     });
   }
 
-  function refreshPopupIfOpen() {
-    if (lastPopupLinkId == null || !mapPlan) return;
-    const ll = getLatLngForLink(lastPopupLinkId);
-    if (ll) openPopupForLink(mapPlan, lastPopupLinkId, ll, "plan");
+  function paintMapForCurrentSlot() {
+    if (!layerPlan) return;
+    const slot = currentSlot;
+    rebuildLinkMetrics();
+    mapPaintFrame = {
+      slot,
+      planByLink,
+      baselineByLink,
+      legendItems: disturbanceMode
+        ? buildFixedDeltaLegendItems(currentMetric)
+        : activeLegendItems
+    };
+    try {
+      updateActiveLegend();
+      applyStylesToMap(polylinePlan, "plan");
+      updateAllLegends();
+      refreshPopupIfOpen();
+    } finally {
+      mapPaintFrame = null;
+    }
   }
 
-  function refreshMapStyles() {
-    updateActiveLegend();
-    applyStylesToMap(polylinePlan, "plan");
-    updateAllLegends();
-    refreshPopupIfOpen();
+  function bindPolylineClick(pl, link, map, side) {
+    pl.linkId = link.link_id;
+    pl.on("click", (e) => {
+      if (!isLinkInEvalArea(link.link_id)) return;
+      L.DomEvent.stopPropagation(e);
+      const popupSide = side === "baseline" ? "baseline" : "plan";
+      selectLinkForChart(link.link_id);
+      openPopupForLink(map, link.link_id, e.latlng, popupSide);
+    });
   }
 
-  function drawLinksOnLayer(linkLayer, polylineMap, dataSource, map, side) {
+  function paintLinksOnMap(linkLayer, polylineMap, dataSource, map, side, generation) {
     return new Promise((resolve) => {
       let index = 0;
       const total = baseLinks.length;
+
       function batch() {
+        if (generation != null && generation !== linkDrawGeneration) {
+          resolve(false);
+          return;
+        }
         const end = Math.min(index + BATCH_SIZE, total);
         for (; index < end; index++) {
           const link = baseLinks[index];
@@ -1872,23 +2018,25 @@
             weight: style.weight,
             opacity: style.opacity != null ? style.opacity : 1
           });
-          pl.linkId = link.link_id;
-          pl.on("click", (e) => {
-            if (!isLinkInEvalArea(link.link_id)) return;
-            L.DomEvent.stopPropagation(e);
-            const popupSide =
-              side === "baseline" ? "baseline" : "plan";
-            selectLinkForChart(link.link_id);
-            openPopupForLink(map, link.link_id, e.latlng, popupSide);
-          });
+          bindPolylineClick(pl, link, map, side);
           linkLayer.addLayer(pl);
           polylineMap[link.link_id] = pl;
         }
         if (index < total) requestAnimationFrame(batch);
-        else resolve();
+        else resolve(true);
       }
       batch();
     });
+  }
+
+  function refreshMapStyles() {
+    paintMapForCurrentSlot();
+  }
+
+  function refreshPopupIfOpen() {
+    if (lastPopupLinkId == null || !mapPlan) return;
+    const ll = getLatLngForLink(lastPopupLinkId);
+    if (ll) openPopupForLink(mapPlan, lastPopupLinkId, ll, "plan");
   }
 
   function escapeHtml(str) {
@@ -2035,7 +2183,10 @@
     evalBboxLayerPlan = evalBboxLayer;
     markerPlan = markerLayer;
     polylinePlan = {};
-    await drawLinksOnLayer(linkLayer, polylinePlan, "plan", map, "plan");
+    rebuildLinkMetrics();
+    updateActiveLegend();
+    await paintLinksOnMap(linkLayer, polylinePlan, "plan", map, "plan", null);
+    paintMapForCurrentSlot();
     renderEvalBboxOverlay(evalBboxLayerPlan);
     renderMeasureMarkers(markerPlan, mapPlan);
     if (boundsLatLng) map.fitBounds(boundsLatLng);
@@ -2043,6 +2194,7 @@
   }
 
   function destroyMaps() {
+    linkDrawGeneration += 1;
     [mapPlan, mapBaseline].forEach((m) => {
       if (m) m.remove();
     });
@@ -2059,7 +2211,6 @@
     destroyIncidentPropagationChart();
     destroyMaps();
     await initSingleMap();
-    refreshMapStyles();
     if (selectedChartLinkId != null) renderTimeSeriesChart();
     if (selectedIncidentLinkId != null) renderIncidentPropagationChart();
     scheduleMapResize();
