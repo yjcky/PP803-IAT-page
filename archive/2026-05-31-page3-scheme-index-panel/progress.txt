@@ -1,0 +1,65 @@
+## Codebase Patterns
+
+- 纯静态 HTML+JS，无 package.json；质量检查：`python3 -m http.server` + 浏览器无控制台报错
+- Page2：`plans.html` view-create；措施 localStorage + `data/link_measures.csv`
+- 结果页：`index.html?simu_no=N&slot=S&eval_bbox=...` + `js/map-results.js`（96 步 15min）
+- `link_results_*.csv`：96 TIMEINT（900s 步长）；`DELAYREL(ALL)` 为**秒**；生成 `--template data/link_results_0.csv.bak`
+- Page3 时刻：无工具栏滑块；未选路段默认 slot=32；选中路段后 scrubber/点击时序图切换 slot
+- Page3 扰动：`disturbanceMode` + `#btnCompare`「交通扰动」；地图/时序按 plan−baseline Δ 着色
+- 事故传播：`link_measures.duration` 为**分钟**；X 轴 [-60, duration+60]；role 含三上游 + incident
+
+---
+
+## Ralph: page3-iteration-v1
+
+## 2026-05-30 — US-001 — 生成 96 步 15min link_results 与秒级延误
+- 更新 gen_link_results_timeseries.py / gen_demo_plan.py 延误秒、96 slot
+- 生成 data/link_results_0.csv、1.csv、15.csv（各 370752 行）
+- docs/DATA_CSV.md §5.5 更新
+- **Learnings for future iterations:**
+  - 分段模板用 link_results_0.csv.bak（单时段 3862 行）
+  - 默认 slot 32 = 08:00
+---
+
+## 2026-05-30 — US-004 — 移除工具栏时刻条
+- index.html 移除 #timeToolbar；bindTimeToolbar 空实现
+- **Learnings:** 时刻仅由路段时序 scrubber 驱动
+---
+
+## 2026-05-30 — US-005 — 路段时序拖动与点击切换 slot
+- chartTimeScrubber 拖动 + canvas 点击 applySlotFromClientX
+- URL ?slot= / ?hour= 兼容
+---
+
+## 2026-05-30 — US-006 — 移除双屏对比改为单地图
+- panelBaseline hidden；删除 initCompareMaps/syncMapView
+---
+
+## 2026-05-30 — US-007 — 交通扰动开关与地图 Δ 着色
+- disturbanceMode、computeDeltaLegendItems、按钮「交通扰动」
+---
+
+## 2026-05-30 — US-008 — 路段时序仅绘当前指标
+- renderTimeSeriesChart 单指标；扰动模式单条 Δ
+---
+
+## 2026-05-30 — US-009 — 隐藏事故传播面板
+- shouldShowIncidentPanel（congestion_pricing/收费评估/无禁行）
+- data/plans.csv 增加 simu 16–18 收费评估演示
+---
+
+## 2026-05-30 — US-010 — link-topology 三上游
+- upperLeftLinkId/leftLinkId/lowerLeftLinkId；verify_upstream_links.py
+---
+
+## 2026-05-30 — US-011 — 重写 gen_incident_speed_series
+- 动态窗口 [-60,duration+60]；四 role；259 行 CSV
+---
+
+## 2026-05-30 — US-012 — 事故传播图新时间窗
+- incidentImpactShadePlugin [0,durationMin]；四曲线
+---
+
+## 2026-05-30 — US-013 — 文档同步
+- data/README.md、AGENTS.md、DATA_CSV §5.6
+---

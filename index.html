@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>预测结果 - 路网态势</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/results-map.css?v=20260530" />
+  <link rel="stylesheet" href="css/results-map.css?v=20260531" />
 </head>
 <body>
   <header class="page-header">
@@ -52,6 +52,20 @@
             <div id="mapPlan" class="map-container"></div>
             <div class="map-legend" id="legendPlan"></div>
           </div>
+          <aside id="schemeIndexPanel" class="scheme-index-panel" aria-label="方案指数">
+            <section class="scheme-index-section scheme-index-section--phases" aria-label="事件扰动指数">
+              <h3 class="scheme-index-section__title">事件扰动指数</h3>
+              <p class="scheme-index-placeholder">加载中…</p>
+            </section>
+            <section class="scheme-index-section scheme-index-section--during" aria-label="事故中运行水平">
+              <h3 class="scheme-index-section__title">事故中运行水平</h3>
+              <p class="scheme-index-placeholder">加载中…</p>
+            </section>
+            <section class="scheme-index-section scheme-index-section--rankings" aria-label="路段排名">
+              <h3 class="scheme-index-section__title">路段排名</h3>
+              <p class="scheme-index-placeholder">加载中…</p>
+            </section>
+          </aside>
         </div>
       </div>
     </section>
@@ -108,7 +122,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
   <script src="js/link-topology.js?v=20260528"></script>
-  <script src="js/map-results.js?v=20260530n"></script>
+  <script src="js/map-results.js?v=20260531"></script>
   <script>
     MapResults.bootstrap().catch((err) => {
       console.error(err);

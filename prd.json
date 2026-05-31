@@ -1,212 +1,140 @@
 {
   "project": "PP803-IAT-page",
-  "branchName": "ralph/page3-iteration-v1",
-  "description": "Page3 第一次迭代：15min 时段数据、移除时刻条、交通扰动单图、秒级延误、事故传播三上游与新时间窗",
+  "branchName": "ralph/page3-scheme-index-panel",
+  "description": "Page3 交通方案指数侧栏：地图右侧固定栏展示事件前/中/后扰动指数、事故中平均速度延误、路段流量/速度/差异 Top5 排名",
   "userStories": [
     {
       "id": "US-001",
-      "title": "生成 96 步 15min link_results 与秒级延误",
-      "description": "作为演示数据工程师，我希望 link_results_0/1/15.csv 含 96 个 15 分钟 TIMEINT 且延误以秒存储，以便 Page3 按 15min 展示。",
+      "title": "地图区右侧指数侧栏布局骨架",
+      "description": "作为交通分析师，我希望在交通方案地图右侧看到固定指数栏占位，以便后续展示全网摘要而不随地图平移。",
       "acceptanceCriteria": [
-        "scripts/gen_link_results_timeseries.py 输出 96 档 TIMEINT：0-900 … 85500-86400",
-        "build_diurnal_profile 或等价逻辑生成 96 点双峰日变曲线",
-        "DELAYREL(ALL) 输出为秒（纯数字，不带 %）；gen_demo_plan.py 的 parse_delay/fmt_delay 同步为秒",
-        "运行脚本成功生成 data/link_results_0.csv、link_results_1.csv、link_results_15.csv",
-        "每个文件 distinct LINK_ID 与 base_link_info 一致（3758）；行数约 3862×96",
-        "docs/DATA_CSV.md §5 更新 96 步 TIMEINT 编码与 DELAYREL 秒单位说明",
-        "Typecheck passes"
+        "index.html 在 #mapWorkspace 内 #panelPlan 之后增加 aside#schemeIndexPanel（aria-label=\"方案指数\"）",
+        "css/results-map.css：#mapWorkspace flex 行布局；#panelPlan flex:1；#schemeIndexPanel 宽约 28% 或 360–420px，min-width 320px，高度与地图区一致，overflow-y:auto",
+        "#timeSeriesPanel、#incidentPropagationPanel 仍为 .results-dashboard 全宽子元素，不受侧栏影响",
+        "侧栏 DOM 含三个占位区块：事件扰动指数、事故中运行水平、路段排名",
+        "地图 init 与 window resize 后调用 mapPlan.invalidateSize()，1920×1080 下路网无错位",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 1,
       "passes": true,
-      "notes": "96 TIMEINT 0-900..85500-86400; DELAYREL 秒; 0/1/15 各 370752 行"
+      "notes": "index.html aside#schemeIndexPanel；results-map.css flex 28% 侧栏"
     },
     {
       "id": "US-002",
-      "title": "map-results 15min slot 聚合与时序 96 点",
-      "description": "作为开发者，我需要在 map-results.js 用 currentSlot(0-95) 替代 currentHour，以便地图与时序读取 96 步 CSV。",
+      "title": "方案指数计算核心函数",
+      "description": "作为开发者，我需要在 map-results.js 实现侧栏指数计算逻辑，以便与现有方案合成规则一致。",
       "acceptanceCriteria": [
-        "引入 currentSlot（默认 32=08:00）；slotToTimeint(slot) => \"{start}-{start+900}\"",
-        "aggregateResults 按当前 slot 的 TIMEINT 过滤；parseTimeints 支持 96 档",
-        "buildSlotSeriesForLink（或重命名 buildHourlySeriesForLink）返回长度 96 的 volume/speed/delay 数组",
-        "X 轴标签 formatSlotLabel(slot) 为 HH:mm（如 08:00、08:15）",
-        "切换 slot 调用 rebuildLinkMetrics + refreshMapStyles；保留 loading 提示",
+        "新增 SCHEME_INDEX_EPS 常量（默认 0.01）及 slotsForOffsetWindow(startMin, endMin, t0Slot) 返回窗口内 slot 数组",
+        "t0 优先 link_measures.start_time，其次 plans.event_time，默认 07:30（slot 30）；durationMin = duration×15 分钟，默认 60min",
+        "三窗口与事故传播一致：前 [-60,0)、中 [0,durationMin]、后 (durationMin,durationMin+60] min",
+        "computeSchemeIndexPanel() 复用 buildPerturbContext、ensureSlotMetrics、buildPlanMetricsForSlot；不读取 link_results_N（N≠0）",
+        "返回结构含 before/during/after（各含 avgDeltaSpeed、avgDeltaVolume、avgDeltaDelay，仅 |Δ|>EPS 路段参与平均）、duringLevel（流量加权 avgSpeed/avgDelay）、rankings 占位",
+        "按 simu_no+t0+duration 缓存 schemeIndexCache；数据就绪后单次计算 <500ms",
+        "bootstrap 完成后可调用 computeSchemeIndexPanel 无控制台报错",
         "Typecheck passes"
       ],
       "priority": 2,
       "passes": true,
-      "notes": "currentSlot 0-95, slotToTimeint, buildSlotSeries 96 点, ?slot= URL"
+      "notes": "computeSchemeIndexPanel、slotsForOffsetWindow、schemeIndexCacheKey"
     },
     {
       "id": "US-003",
-      "title": "前端延误秒解析与展示",
-      "description": "作为用户，我希望延误在地图图例、弹窗与时序 Y 轴以秒显示，以便与真实数据一致。",
+      "title": "事件前/中/后三阶段扰动卡片",
+      "description": "作为分析师，我希望看到事故前、中、后三阶段的平均扰动及相对上一时段的变化幅度，以便快速判断事件演化。",
       "acceptanceCriteria": [
-        "parseDelay 解析纯数字秒；旧 \"%\" 字符串仍可解析但不再用于新生成数据",
-        "formatMetricDisplay 对 delay 显示 \"{value.toFixed(1)} s\" 或等价，不含 %",
-        "时序图 delay 轴标题为「延误 (s)」",
+        "侧栏「事件扰动指数」区渲染前/中/后三张卡片；每张展示平均 Δ速度(km/h)、Δ流量(veh/15min)、Δ延误(s)",
+        "Δ 恒为 plan−baseline，与「交通扰动」开关无关；无变化路段（|Δ|≤SCHEME_INDEX_EPS）不参与该指标平均，无数据时显示「—」",
+        "前卡片无对比行或显示「基准时段」；中卡片底部显示相对前的百分比变化；后卡片显示相对中的百分比变化",
+        "前均值为 0 或「—」时对比行显示「—」；趋势箭头：延误↑/速度↓偏红 ▲；改善偏绿 ▼（与指标语义一致）",
+        "renderSchemeIndexPanel 绑定 computeSchemeIndexPanel 结果并刷新 DOM",
         "Typecheck passes",
         "Verify in browser using dev-browser skill"
       ],
       "priority": 3,
       "passes": true,
-      "notes": "延误图例/弹窗/时序轴改为秒"
+      "notes": "renderPhaseCard + formatPhaseTrend"
     },
     {
       "id": "US-004",
-      "title": "移除工具栏时刻条",
-      "description": "作为交通分析师，我希望去掉与路段时序重复的时刻滑块，未选路段时地图仍默认 08:00。",
+      "title": "事故中平均速度与平均延误卡片",
+      "description": "作为分析师，我希望在中时段看到全网平均运行水平，以便与三阶段扰动卡片对照。",
       "acceptanceCriteria": [
-        "index.html 移除 #timeToolbar（#hourSlider、#hourLabel）或等价永久隐藏",
-        "map-results.js 移除 hourSlider 事件绑定与 updateHourUi 对滑块的更新",
-        "未选中路段时 currentSlot 保持 32；时序区仅显示占位文案",
+        "侧栏「事故中运行水平」区两张并排指标卡：平均速度、平均延误",
+        "数值取自中时段内方案值，按 VOLUME(ALL) 加权平均；无流量时等权；保留 1 位小数",
+        "duration=0 或无中时段 slot 时显示「—」",
+        "computeSchemeIndexPanel 的 duringLevel 字段与 UI 一致",
         "Typecheck passes",
         "Verify in browser using dev-browser skill"
       ],
       "priority": 4,
       "passes": true,
-      "notes": "移除 #timeToolbar；bindTimeToolbar 空实现；默认 slot=32"
+      "notes": "computeDuringLevel 流量加权"
     },
     {
       "id": "US-005",
-      "title": "路段时序拖动与点击切换 slot",
-      "description": "作为交通分析师，我希望在选中路段后通过 scrubber 拖动或点击图表 X 轴切换 15 分钟时刻并联动地图。",
+      "title": "路段流量/速度/差异 Top5 排名",
+      "description": "作为分析师，我希望看到关键路段排名，以便定位最需要关注的路段。",
       "acceptanceCriteria": [
-        "scrubber 拖动将 currentSlot 吸附到 0-95 并刷新地图配色",
-        "点击 time-series-chart-wrap 内 canvas X 轴区域（非 handle）切换 slot，四舍五入到最近 15min",
-        "scrubber 与 chart 高亮显示当前 HH:mm",
-        "URL 支持 ?slot=0-95（非法回退 32）；?hour=H 兼容映射为 slot H*4",
+        "侧栏「路段排名」区含流量|速度|差异三个子列表或 Tab",
+        "统计窗口为中时段；每路段取窗口内方案值算术平均作为排序依据",
+        "流量 Top5 按方案 avg(volume) 降序；速度 Top5 按 avg(speed) 降序；差异 Top5 按 avg(|plan−baseline|) 降序，metric=currentMetric",
+        "每行显示序号、道路名（base_link_info，缺失回退 LINK_ID）、数值与单位",
+        "不足 5 条显示实际条数；无数据时占位「暂无排名」",
         "Typecheck passes",
         "Verify in browser using dev-browser skill"
       ],
       "priority": 5,
       "passes": true,
-      "notes": "scrubber 拖动 + canvas 点击；?slot= / ?hour= 兼容"
+      "notes": "buildRankingList + Tab 切换"
     },
     {
       "id": "US-006",
-      "title": "移除双屏对比改为单地图布局",
-      "description": "作为分析师，我希望 Page3 始终单地图展示，不再左右分屏基准/方案。",
+      "title": "侧栏刷新钩子与指标联动",
+      "description": "作为开发者，我需要侧栏在方案/指标切换时正确刷新，且不受 scrubber 当前时刻影响。",
       "acceptanceCriteria": [
-        "index.html 隐藏或移除 #panelBaseline/#mapBaseline 分屏 DOM；#mapWorkspace 仅保留方案单图",
-        "map-results.js 删除 viewMode=compare 双 Leaflet 实例与 mapSync 逻辑",
-        "css/results-map.css 移除 .is-compare 双栏布局依赖",
-        "默认单图仍展示方案 link_results_N 着色",
+        "初次加载、simu_no 切换、合成上下文变化后调用 renderSchemeIndexPanel 全量刷新",
+        "切换工具栏 currentMetric 时仅差异排名刷新；前/中/后卡片与流量/速度排名不变",
+        "切换 currentSlot（scrubber）不改变侧栏三阶段窗口统计",
+        "index.html?simu_no=15 打开后侧栏有数据且无控制台报错",
         "Typecheck passes",
         "Verify in browser using dev-browser skill"
       ],
       "priority": 6,
       "passes": true,
-      "notes": "panelBaseline hidden；删除 initCompareMaps/sync；单图 initSingleMap"
+      "notes": "bootstrap + precompute 后 render；metric 切换 diffOnly"
     },
     {
       "id": "US-007",
-      "title": "交通扰动开关与地图 Δ 着色",
-      "description": "作为分析师，我希望用「交通扰动」按钮切换为方案减基准的差值地图着色。",
+      "title": "全方案展示与边界空态",
+      "description": "作为演示人员，我在打开任意方案（含拥堵费、无禁行）时都应看到侧栏，并在缺少事故参数时有合理降级。",
       "acceptanceCriteria": [
-        "#btnCompare 文案改为「交通扰动」；aria-pressed 表示 disturbanceMode 开关",
-        "关闭扰动：地图按方案绝对值与现有图例着色",
-        "开启扰动：地图按 currentMetric 的 plan−baseline 着色；图例至少 5 档 Δ（恶化/改善可区分）",
-        "切换 currentMetric 时扰动色带同步更新",
+        "不因 plan_type=congestion_pricing 或无禁行而隐藏 #schemeIndexPanel（与 incidentPropagationPanel 隐藏规则独立）",
+        "无 start_time/event_time 时使用 t0=07:30、duration=60min 默认值",
+        "无扰动时前/中/后卡片显示「—」或 0.0，排名可为「暂无排名」",
+        "simu_no=0/1/15/16 打开均有侧栏且无控制台报错",
         "Typecheck passes",
         "Verify in browser using dev-browser skill"
       ],
       "priority": 7,
       "passes": true,
-      "notes": "disturbanceMode + computeDeltaLegendItems + 交通扰动按钮"
+      "notes": "侧栏独立于 shouldShowIncidentPanel"
     },
     {
       "id": "US-008",
-      "title": "路段时序仅绘当前指标（含扰动 Δ）",
-      "description": "作为分析师，我希望时序图只显示当前选中指标，扰动模式下仅一条 Δ 曲线。",
+      "title": "侧栏样式与无障碍收尾",
+      "description": "作为演示观众，我希望侧栏风格与 Page3 现有卡片一致且易读。",
       "acceptanceCriteria": [
-        "renderTimeSeriesChart 仅绘制 currentMetric 对应系列，不绘制其它两指标",
-        "disturbanceMode 关闭：绘制「基准{指标}」「方案{指标}」2 条曲线",
-        "disturbanceMode 开启：绘制单条「{指标}扰动 Δ」曲线",
-        "切换 metric 或 disturbanceMode 时 300ms 内重绘",
+        "白底卡片、圆角、浅阴影；区块标题左侧蓝色斜条装饰（对齐实时道路运行指数参考）",
+        "字体与 results-map.css 现有 12–14px 体系一致",
+        "排名列表使用语义化 ol 或 table；#schemeIndexPanel aria-label=\"方案指数\"",
+        "1920×1080 下侧栏内容可纵向滚动且不撑破 560px 地图区高度",
         "Typecheck passes",
         "Verify in browser using dev-browser skill"
       ],
       "priority": 8,
       "passes": true,
-      "notes": "renderTimeSeriesChart 单指标；扰动单条 Δ 曲线"
-    },
-    {
-      "id": "US-009",
-      "title": "费率/无禁行方案隐藏事故传播面板",
-      "description": "作为演示人员，我在收费评估或无事故措施的方案中不应看到事故传播第三列。",
-      "acceptanceCriteria": [
-        "plan_type===congestion_pricing 或 test_type===收费评估 时 #incidentPropagationPanel display:none",
-        "当前 simu_no 的 link_measures 无任何 prohibited_lanes 非空行时同样隐藏",
-        "simu_no=15 等有禁行措施的事故方案仍显示第三列",
-        "隐藏时 .results-dashboard grid 地图列扩展占满原第三列宽度",
-        "Typecheck passes",
-        "Verify in browser using dev-browser skill"
-      ],
-      "priority": 9,
-      "passes": true,
-      "notes": "shouldShowIncidentPanel；simu 16-18 收费评估演示；panel hidden"
-    },
-    {
-      "id": "US-010",
-      "title": "link-topology 左上/左/左下三路邻接",
-      "description": "作为开发者，我需要扩展上游识别为三条左侧相邻路段，以便事故传播图绘制四曲线。",
-      "acceptanceCriteria": [
-        "js/link-topology.js findUpstreamLinks 返回 upperLeftLinkId、leftLinkId、lowerLeftLinkId",
-        "规则：共享节点邻接且邻段中心 X 小于事故段；Y 分上/中/下各取最近一条",
-        "同一 link_id 重复时去重；无邻接方向返回 null",
-        "scripts/verify_upstream_links.py 或注释快照：simu_no=1/15 固定 link 输出可核对",
-        "Typecheck passes"
-      ],
-      "priority": 10,
-      "passes": true,
-      "notes": "upperLeft/left/lowerLeft；verify_upstream_links.py 快照"
-    },
-    {
-      "id": "US-011",
-      "title": "重写 gen_incident_speed_series 并再生 CSV",
-      "description": "作为演示数据工程师，我需要按新时间窗与三上游生成差异化 5min 速度序列。",
-      "acceptanceCriteria": [
-        "scripts/gen_incident_speed_series.py 按 link_measures.start_time/duration 计算窗口 [-60, duration*15+60] 分钟",
-        "role 列含 incident、upstream_upper_left、upstream_left、upstream_lower_left",
-        "事故段 t∈[0,durationMin] 速度显著下降；三上游延迟 5–20min 且 t<0 有 5–10% 预扰动，曲线不全重合",
-        "运行脚本更新 data/incident_speed_series.csv",
-        "docs/DATA_CSV.md incident_speed_series 节更新 role 与窗口说明",
-        "Typecheck passes"
-      ],
-      "priority": 11,
-      "passes": true,
-      "notes": "新 role 四上游；窗口 [-60,duration+60]（duration 分钟）；259 行 CSV"
-    },
-    {
-      "id": "US-012",
-      "title": "事故传播图新时间窗与高亮",
-      "description": "作为分析师，我希望事故传播图 X 轴为事故前 1h 至结束后 1h，浅色标事故持续时间。",
-      "acceptanceCriteria": [
-        "t0 优先 link_measures.start_time，其次 plans.event_time；副标题注明来源",
-        "X 轴范围 [-60, durationMin+60]；incidentImpactShadePlugin 高亮 [0, durationMin]",
-        "脚注文案为「浅色区域：事故持续时间（N 分钟）」",
-        "渲染最多 4 条曲线：事故实线 + 三上游不同线型/颜色",
-        "点击 ⛔ 或 incidentSelect 切换时 300ms 内更新图表",
-        "Typecheck passes",
-        "Verify in browser using dev-browser skill"
-      ],
-      "priority": 12,
-      "passes": true,
-      "notes": "动态 X 轴/浅色区；四曲线；t0 来自 start_time 或 event_time"
-    },
-    {
-      "id": "US-013",
-      "title": "文档与 AGENTS 同步 Page3 迭代",
-      "description": "作为协作者，我希望 README 与 AGENTS 反映 15min、交通扰动与新 URL 参数。",
-      "acceptanceCriteria": [
-        "data/README.md 含 gen 命令与 index.html?slot= 说明",
-        "AGENTS.md 补充 Page3：无时刻条、交通扰动、96 步 TIMEINT",
-        "docs/DATA_CSV.md incident 与 link_results 章节与实现一致（若 US-001/US-011 已部分更新则查漏补缺）",
-        "Typecheck passes"
-      ],
-      "priority": 13,
-      "passes": true,
-      "notes": "data/README、AGENTS、DATA_CSV §5.6 已同步"
+      "notes": "scheme-index-* CSS 体系"
     }
   ]
 }

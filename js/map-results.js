@@ -24,6 +24,8 @@
   const ROAD_WEIGHT = { main: 3, secondary: 2, branch: 1 };
   const SIMU15_DEFAULT_EVENT_LINKS = [11086, 392];
   const SIMU15_DEFAULT_EVENT_SLOT = 30;
+  const SCHEME_INDEX_EPS = 0.01;
+  const SCHEME_INDEX_DEFAULT_T0 = "07:30";
 
   const METRIC_LABELS = {
     volume: "流量",
@@ -142,6 +144,8 @@
   let displayLinkIdSet = null;
   let evalBboxLayerPlan = null;
   let evalBboxLayerBaseline = null;
+  let schemeIndexCacheKey = null;
+  let schemeIndexData = null;
 
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -2224,6 +2228,7 @@
         currentMetric = btn.getAttribute("data-metric");
         refreshMapStyles();
         renderTimeSeriesChart();
+        renderSchemeIndexPanel({ diffOnly: true });
       });
     });
     const btnCompare = document.getElementById("btnCompare");
@@ -2258,6 +2263,379 @@
       console.warn("读取 localStorage 失败", e);
     }
     return null;
+  }
+
+  function resolveSchemeIndexT0Str() {
+    const prohibited = linkMeasures.filter((m) => m.is_prohibited && m.start_time);
+    if (prohibited.length) {
+      return String(prohibited[0].start_time).trim();
+    }
+    if (planMeta && planMeta.event_time) return String(planMeta.event_time).trim();
+    return SCHEME_INDEX_DEFAULT_T0;
+  }
+
+  function resolveSchemeIndexDurationMin() {
+    let maxMin = 60;
+    linkMeasures.forEach((m) => {
+      if (!m.is_prohibited) return;
+      const d = m.duration ? parseInt(m.duration, 10) : NaN;
+      if (!isNaN(d) && d >= 1) {
+        maxMin = Math.max(maxMin, Math.max(15, Math.round(d / 15) * 15));
+      }
+    });
+    return maxMin;
+  }
+
+  /** 事故传播同源：offset 分钟 → slot 集合（步长 15min） */
+  function slotsForOffsetWindow(startMin, endMinExclusive, t0Slot) {
+    const slots = [];
+    const seen = new Set();
+    for (let off = startMin; off < endMinExclusive; off += 15) {
+      const slot = t0Slot + Math.round(off / 15);
+      if (slot < 0 || slot >= SLOTS_PER_DAY || seen.has(slot)) continue;
+      seen.add(slot);
+      slots.push(slot);
+    }
+    return slots;
+  }
+
+  function resolveSchemeIndexWindows(t0Slot, durationMin) {
+    return {
+      before: slotsForOffsetWindow(-60, 0, t0Slot),
+      during: slotsForOffsetWindow(0, durationMin + 15, t0Slot),
+      after: slotsForOffsetWindow(durationMin + 15, durationMin + 75, t0Slot)
+    };
+  }
+
+  /** 窗口内：先按路段对 slot 求 Δ 均值，再对 |Δ|>EPS 的路段求平均 */
+  function computePhaseAverages(slots) {
+    const out = { speed: null, volume: null, delay: null };
+    if (!slots.length) return out;
+    const metrics = ["speed", "volume", "delay"];
+    metrics.forEach((metric) => {
+      const linkAvgs = [];
+      baseLinks.forEach((link) => {
+        const linkId = link.link_id;
+        if (!isLinkInEvalArea(linkId)) return;
+        let sum = 0;
+        let count = 0;
+        slots.forEach((slot) => {
+          ensureSlotMetrics(slot);
+          const planM = planMetricsBySlot[slot] && planMetricsBySlot[slot][linkId];
+          const baseM = baselineMetricsBySlot[slot] && baselineMetricsBySlot[slot][linkId];
+          const p = planM ? planM[metric] : null;
+          const b = baseM ? baseM[metric] : null;
+          if (p == null || b == null || isNaN(p) || isNaN(b)) return;
+          sum += p - b;
+          count += 1;
+        });
+        if (count === 0) return;
+        const avg = sum / count;
+        if (Math.abs(avg) > SCHEME_INDEX_EPS) linkAvgs.push(avg);
+      });
+      out[metric] = linkAvgs.length ? linkAvgs.reduce((a, b) => a + b, 0) / linkAvgs.length : null;
+    });
+    return out;
+  }
+
+  function computeDuringLevel(slots) {
+    if (!slots.length) return { avgSpeed: null, avgDelay: null };
+    let speedSum = 0;
+    let delaySum = 0;
+    let weightSum = 0;
+    let unweightedSpeed = 0;
+    let unweightedDelay = 0;
+    let unweightedCount = 0;
+    slots.forEach((slot) => {
+      ensureSlotMetrics(slot);
+      const byLink = planMetricsBySlot[slot];
+      if (!byLink) return;
+      Object.keys(byLink).forEach((id) => {
+        const linkId = parseInt(id, 10);
+        if (!isLinkInEvalArea(linkId)) return;
+        const m = byLink[linkId];
+        if (!m) return;
+        const spd = m.speed;
+        const dly = m.delay;
+        const vol = m.volume;
+        if (spd != null && !isNaN(spd) && dly != null && !isNaN(dly)) {
+          const w = vol != null && vol > 0 && !isNaN(vol) ? vol : 0;
+          if (w > 0) {
+            speedSum += spd * w;
+            delaySum += dly * w;
+            weightSum += w;
+          } else {
+            unweightedSpeed += spd;
+            unweightedDelay += dly;
+            unweightedCount += 1;
+          }
+        }
+      });
+    });
+    if (weightSum > 0) {
+      return {
+        avgSpeed: speedSum / weightSum,
+        avgDelay: delaySum / weightSum
+      };
+    }
+    if (unweightedCount > 0) {
+      return {
+        avgSpeed: unweightedSpeed / unweightedCount,
+        avgDelay: unweightedDelay / unweightedCount
+      };
+    }
+    return { avgSpeed: null, avgDelay: null };
+  }
+
+  function avgPlanMetricForLink(linkId, slots, metric) {
+    let sum = 0;
+    let count = 0;
+    slots.forEach((slot) => {
+      ensureSlotMetrics(slot);
+      const m = planMetricsBySlot[slot] && planMetricsBySlot[slot][linkId];
+      const v = m ? m[metric] : null;
+      if (v != null && !isNaN(v)) {
+        sum += v;
+        count += 1;
+      }
+    });
+    return count ? sum / count : null;
+  }
+
+  function avgAbsDeltaForLink(linkId, slots, metric) {
+    let sum = 0;
+    let count = 0;
+    slots.forEach((slot) => {
+      ensureSlotMetrics(slot);
+      const planM = planMetricsBySlot[slot] && planMetricsBySlot[slot][linkId];
+      const baseM = baselineMetricsBySlot[slot] && baselineMetricsBySlot[slot][linkId];
+      const p = planM ? planM[metric] : null;
+      const b = baseM ? baseM[metric] : null;
+      if (p == null || b == null || isNaN(p) || isNaN(b)) return;
+      sum += Math.abs(p - b);
+      count += 1;
+    });
+    return count ? sum / count : null;
+  }
+
+  function buildRankingList(slots, sortMetric, mode) {
+    const rows = [];
+    baseLinks.forEach((link) => {
+      const linkId = link.link_id;
+      if (!isLinkInEvalArea(linkId)) return;
+      let value;
+      if (mode === "diff") {
+        value = avgAbsDeltaForLink(linkId, slots, sortMetric);
+      } else {
+        value = avgPlanMetricForLink(linkId, slots, sortMetric);
+      }
+      if (value == null || isNaN(value)) return;
+      rows.push({ linkId, name: formatRoadName(link), value });
+    });
+    rows.sort((a, b) => b.value - a.value);
+    return rows.slice(0, 5);
+  }
+
+  function computeSchemeIndexPanel() {
+    const t0Str = resolveSchemeIndexT0Str();
+    const t0Slot = parseTimeToSlot(t0Str);
+    const durationMin = resolveSchemeIndexDurationMin();
+    const cacheKey = `${simuNo}|${t0Str}|${durationMin}`;
+    if (schemeIndexCacheKey === cacheKey && schemeIndexData) return schemeIndexData;
+
+    const windows = resolveSchemeIndexWindows(t0Slot, durationMin);
+    const before = computePhaseAverages(windows.before);
+    const during = computePhaseAverages(windows.during);
+    const after = computePhaseAverages(windows.after);
+    const duringLevel = computeDuringLevel(windows.during);
+    const rankings = {
+      volume: buildRankingList(windows.during, "volume", "plan"),
+      speed: buildRankingList(windows.during, "speed", "plan"),
+      diff: buildRankingList(windows.during, currentMetric, "diff")
+    };
+
+    schemeIndexCacheKey = cacheKey;
+    schemeIndexData = {
+      t0Str,
+      durationMin,
+      windows,
+      before,
+      during,
+      after,
+      duringLevel,
+      rankings
+    };
+    return schemeIndexData;
+  }
+
+  function formatSchemeDelta(metric, value) {
+    if (value == null || isNaN(value)) return "—";
+    if (metric === "speed") return `${value.toFixed(2)} km/h`;
+    if (metric === "volume") return `${value.toFixed(0)} veh/15min`;
+    if (metric === "delay") return `${value.toFixed(1)} s`;
+    return value.toFixed(2);
+  }
+
+  function formatSchemeLevel(metric, value) {
+    if (value == null || isNaN(value)) return "—";
+    if (metric === "speed") return `${value.toFixed(1)} km/h`;
+    if (metric === "delay") return `${value.toFixed(1)} s`;
+    return value.toFixed(1);
+  }
+
+  function formatRankingValue(metric, value, isDiff) {
+    if (value == null || isNaN(value)) return "—";
+    if (isDiff) {
+      if (metric === "delay") return `${value.toFixed(1)} s`;
+      if (metric === "volume") return `${value.toFixed(0)} veh/15min`;
+      if (metric === "speed") return `${value.toFixed(2)} km/h`;
+      return value.toFixed(2);
+    }
+    if (metric === "volume") return `${value.toFixed(0)} veh/15min`;
+    if (metric === "speed") return `${value.toFixed(2)} km/h`;
+    return value.toFixed(2);
+  }
+
+  function isMetricWorsening(metric, pct) {
+    if (pct == null || isNaN(pct)) return false;
+    if (metric === "speed") return pct < 0;
+    return pct > 0;
+  }
+
+  function formatPhaseTrend(metric, curr, prev) {
+    if (curr == null || prev == null || isNaN(curr) || isNaN(prev) || Math.abs(prev) < SCHEME_INDEX_EPS) {
+      return `<span class="scheme-index-trend scheme-index-trend--na">—</span>`;
+    }
+    const pct = ((curr - prev) / Math.abs(prev)) * 100;
+    const worse = isMetricWorsening(metric, pct);
+    const arrow = worse ? "▲" : "▼";
+    const cls = worse ? "scheme-index-trend--bad" : "scheme-index-trend--good";
+    return `<span class="scheme-index-trend ${cls}">${arrow} ${Math.abs(pct).toFixed(1)}%</span>`;
+  }
+
+  function renderPhaseCard(label, phase, prevPhase) {
+    const metrics = [
+      { key: "speed", label: "Δ速度" },
+      { key: "volume", label: "Δ流量" },
+      { key: "delay", label: "Δ延误" }
+    ];
+    const rows = metrics
+      .map((m) => {
+        const val = phase[m.key];
+        const trend =
+          prevPhase == null
+            ? ""
+            : `<div class="scheme-index-metric__trend">${formatPhaseTrend(m.key, val, prevPhase[m.key])}</div>`;
+        return `<div class="scheme-index-metric">
+          <span class="scheme-index-metric__label">${m.label}</span>
+          <span class="scheme-index-metric__value">${formatSchemeDelta(m.key, val)}</span>
+          ${trend}
+        </div>`;
+      })
+      .join("");
+    const footnote =
+      prevPhase == null
+        ? `<div class="scheme-index-phase__note">基准时段</div>`
+        : "";
+    return `<div class="scheme-index-phase">
+      <div class="scheme-index-phase__label">${label}</div>
+      <div class="scheme-index-phase__metrics">${rows}</div>
+      ${footnote}
+    </div>`;
+  }
+
+  function renderRankingTable(rows, metric, isDiff) {
+    if (!rows.length) {
+      return `<p class="scheme-index-empty">暂无排名</p>`;
+    }
+    const body = rows
+      .map(
+        (r, i) =>
+          `<tr><td>${i + 1}</td><td class="scheme-index-rank-name">${escapeHtml(r.name)}</td><td>${formatRankingValue(metric, r.value, isDiff)}</td></tr>`
+      )
+      .join("");
+    return `<table class="scheme-index-rank-table"><thead><tr><th>序号</th><th>道路</th><th>数值</th></tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  function renderSchemeIndexPanel(options) {
+    const panel = document.getElementById("schemeIndexPanel");
+    if (!panel) return;
+    const diffOnly = options && options.diffOnly;
+
+    if (diffOnly && schemeIndexData) {
+      schemeIndexData.rankings.diff = buildRankingList(
+        schemeIndexData.windows.during,
+        currentMetric,
+        "diff"
+      );
+      const diffPane = panel.querySelector('[data-rank-pane="diff"]');
+      if (diffPane) {
+        diffPane.innerHTML = renderRankingTable(
+          schemeIndexData.rankings.diff,
+          currentMetric,
+          true
+        );
+      }
+      return;
+    }
+
+    schemeIndexCacheKey = null;
+    const data = computeSchemeIndexPanel();
+
+    const phasesEl = panel.querySelector(".scheme-index-section--phases");
+    if (phasesEl) {
+      phasesEl.innerHTML = `<h3 class="scheme-index-section__title">事件扰动指数</h3>
+        <div class="scheme-index-phases">
+          ${renderPhaseCard("前", data.before, null)}
+          ${renderPhaseCard("中", data.during, data.before)}
+          ${renderPhaseCard("后", data.after, data.during)}
+        </div>`;
+    }
+
+    const duringEl = panel.querySelector(".scheme-index-section--during");
+    if (duringEl) {
+      duringEl.innerHTML = `<h3 class="scheme-index-section__title">事故中运行水平</h3>
+        <div class="scheme-index-during-cards">
+          <div class="scheme-index-level-card">
+            <span class="scheme-index-level-card__label">平均速度</span>
+            <span class="scheme-index-level-card__value">${formatSchemeLevel("speed", data.duringLevel.avgSpeed)}</span>
+          </div>
+          <div class="scheme-index-level-card">
+            <span class="scheme-index-level-card__label">平均延误</span>
+            <span class="scheme-index-level-card__value">${formatSchemeLevel("delay", data.duringLevel.avgDelay)}</span>
+          </div>
+        </div>`;
+    }
+
+    const rankEl = panel.querySelector(".scheme-index-section--rankings");
+    if (rankEl) {
+      rankEl.innerHTML = `<h3 class="scheme-index-section__title">路段排名</h3>
+        <div class="scheme-index-rank-tabs" role="tablist">
+          <button type="button" class="scheme-index-rank-tab active" data-rank-tab="volume" role="tab">流量</button>
+          <button type="button" class="scheme-index-rank-tab" data-rank-tab="speed" role="tab">速度</button>
+          <button type="button" class="scheme-index-rank-tab" data-rank-tab="diff" role="tab">差异</button>
+        </div>
+        <div class="scheme-index-rank-panes">
+          <div class="scheme-index-rank-pane active" data-rank-pane="volume">${renderRankingTable(data.rankings.volume, "volume", false)}</div>
+          <div class="scheme-index-rank-pane" data-rank-pane="speed">${renderRankingTable(data.rankings.speed, "speed", false)}</div>
+          <div class="scheme-index-rank-pane" data-rank-pane="diff">${renderRankingTable(data.rankings.diff, currentMetric, true)}</div>
+        </div>`;
+      rankEl.querySelectorAll(".scheme-index-rank-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tab = btn.getAttribute("data-rank-tab");
+          rankEl.querySelectorAll(".scheme-index-rank-tab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          rankEl.querySelectorAll(".scheme-index-rank-pane").forEach((p) => {
+            p.classList.toggle("active", p.getAttribute("data-rank-pane") === tab);
+          });
+        });
+      });
+    }
+  }
+
+  function invalidateSchemeIndexCache() {
+    schemeIndexCacheKey = null;
+    schemeIndexData = null;
   }
 
   async function loadPlan(simu) {
@@ -2391,6 +2769,7 @@
     baselineMetricsBySlot = [];
     planMetricsBySlot = [];
     perturbCtx = buildPerturbContext(measureRows, planMeta, baseLinks);
+    invalidateSchemeIndexCache();
     ensureSlotMetrics(currentSlot);
     rebuildLinkMetrics();
 
@@ -2415,7 +2794,10 @@
     bindIncidentSelect();
     updateDisturbanceButton();
     await setViewMode();
-    precomputeAllSlotsAsync(currentSlot);
+    precomputeAllSlotsAsync(currentSlot).then(() => {
+      renderSchemeIndexPanel();
+    });
+    renderSchemeIndexPanel();
     if (shouldShowIncidentPanel()) {
       const incidentLinks = getProhibitedIncidentLinks();
       if (incidentLinks.length > 0) {
