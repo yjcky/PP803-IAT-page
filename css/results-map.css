@@ -342,27 +342,11 @@ body {
   padding: 12px 4px;
   margin: 0;
 }
-.scheme-index-phases {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.scheme-index-phase {
-  background: #f8fbff;
-  border: 1px solid #e6f0fa;
-  border-radius: 6px;
-  padding: 8px;
-}
-.scheme-index-phase__label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #1890ff;
-  margin-bottom: 6px;
-}
 .scheme-index-phase__metrics {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  padding: 4px 0 2px;
 }
 .scheme-index-metric {
   display: flex;

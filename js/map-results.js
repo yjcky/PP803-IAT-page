@@ -29,7 +29,6 @@
 
   const METRIC_LABELS = {
     volume: "流量",
-    density: "密度",
     speed: "速度",
     delay: "延误"
   };
@@ -37,16 +36,14 @@
   const DELTA_NEAR_ZERO = {
     speed: 0.05,
     delay: 0.1,
-    volume: 1,
-    density: 0.05
+    volume: 1
   };
 
   /** 扰动模式固定分档：Δ≈0 为绿，越堵/越慢越红 */
   const DELTA_LEGEND_FIXED = {
     speed: { cuts: [-0.8, -0.4, -0.05, 0.05], reverse: true },
     volume: { cuts: [-800, -400, -50, 50], reverse: true },
-    delay: { cuts: [5, 15, 30, 60], reverse: false },
-    density: { cuts: [-2, -0.5, 0.5, 2], reverse: false }
+    delay: { cuts: [5, 15, 30, 60], reverse: false }
   };
 
   const LEGEND_CONFIG = {
@@ -58,16 +55,6 @@
         { label: "40–80", color: "#cccc00", min: 40, max: 80 },
         { label: "20–40", color: "#ff8800", min: 20, max: 40 },
         { label: "<20", color: "#cc0000", min: -Infinity, max: 20 }
-      ]
-    },
-    density: {
-      title: "密度",
-      items: [
-        { label: "0–20", color: "#00aa00", min: 0, max: 20 },
-        { label: "20–40", color: "#cccc00", min: 20, max: 40 },
-        { label: "40–80", color: "#ff8800", min: 40, max: 80 },
-        { label: "80–120", color: "#cc0000", min: 80, max: 120 },
-        { label: "≥120", color: "#880000", min: 120, max: Infinity }
       ]
     },
     delay: {
@@ -2468,10 +2455,15 @@
     return schemeIndexData;
   }
 
+  function volumePerHour(value) {
+    if (value == null || isNaN(value)) return null;
+    return value * 4;
+  }
+
   function formatSchemeDelta(metric, value) {
     if (value == null || isNaN(value)) return "—";
     if (metric === "speed") return `${value.toFixed(2)} km/h`;
-    if (metric === "volume") return `${value.toFixed(0)} veh/15min`;
+    if (metric === "volume") return `${volumePerHour(value).toFixed(0)} veh/h`;
     if (metric === "delay") return `${value.toFixed(1)} s`;
     return value.toFixed(2);
   }
@@ -2485,14 +2477,12 @@
 
   function formatRankingValue(metric, value, isDiff) {
     if (value == null || isNaN(value)) return "—";
-    if (isDiff) {
-      if (metric === "delay") return `${value.toFixed(1)} s`;
-      if (metric === "volume") return `${value.toFixed(0)} veh/15min`;
-      if (metric === "speed") return `${value.toFixed(2)} km/h`;
-      return value.toFixed(2);
-    }
-    if (metric === "volume") return `${value.toFixed(0)} veh/15min`;
+    if (metric === "delay") return `${value.toFixed(1)} s`;
     if (metric === "speed") return `${value.toFixed(2)} km/h`;
+    if (metric === "volume") {
+      const hourly = volumePerHour(value);
+      return `${hourly.toFixed(0)} veh/h`;
+    }
     return value.toFixed(2);
   }
 
@@ -2513,7 +2503,7 @@
     return `<span class="scheme-index-trend ${cls}">${arrow} ${Math.abs(pct).toFixed(1)}%</span>`;
   }
 
-  function renderPhaseCard(label, phase, prevPhase) {
+  function renderPhasePane(phase, prevPhase) {
     const metrics = [
       { key: "speed", label: "Δ速度" },
       { key: "volume", label: "Δ流量" },
@@ -2537,11 +2527,20 @@
       prevPhase == null
         ? `<div class="scheme-index-phase__note">基准时段</div>`
         : "";
-    return `<div class="scheme-index-phase">
-      <div class="scheme-index-phase__label">${label}</div>
-      <div class="scheme-index-phase__metrics">${rows}</div>
-      ${footnote}
-    </div>`;
+    return `<div class="scheme-index-phase__metrics">${rows}</div>${footnote}`;
+  }
+
+  function bindSchemeIndexTabs(container, tabAttr, paneAttr) {
+    container.querySelectorAll(`[${tabAttr}]`).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.getAttribute(tabAttr);
+        container.querySelectorAll(`[${tabAttr}]`).forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        container.querySelectorAll(`[${paneAttr}]`).forEach((p) => {
+          p.classList.toggle("active", p.getAttribute(paneAttr) === tab);
+        });
+      });
+    });
   }
 
   function renderRankingTable(rows, metric, isDiff) {
@@ -2585,11 +2584,17 @@
     const phasesEl = panel.querySelector(".scheme-index-section--phases");
     if (phasesEl) {
       phasesEl.innerHTML = `<h3 class="scheme-index-section__title">事件扰动指数</h3>
-        <div class="scheme-index-phases">
-          ${renderPhaseCard("前", data.before, null)}
-          ${renderPhaseCard("中", data.during, data.before)}
-          ${renderPhaseCard("后", data.after, data.during)}
+        <div class="scheme-index-rank-tabs" role="tablist" aria-label="事件时段">
+          <button type="button" class="scheme-index-rank-tab active" data-phase-tab="before" role="tab">前</button>
+          <button type="button" class="scheme-index-rank-tab" data-phase-tab="during" role="tab">中</button>
+          <button type="button" class="scheme-index-rank-tab" data-phase-tab="after" role="tab">后</button>
+        </div>
+        <div class="scheme-index-rank-panes">
+          <div class="scheme-index-rank-pane active" data-phase-pane="before">${renderPhasePane(data.before, null)}</div>
+          <div class="scheme-index-rank-pane" data-phase-pane="during">${renderPhasePane(data.during, data.before)}</div>
+          <div class="scheme-index-rank-pane" data-phase-pane="after">${renderPhasePane(data.after, data.during)}</div>
         </div>`;
+      bindSchemeIndexTabs(phasesEl, "data-phase-tab", "data-phase-pane");
     }
 
     const duringEl = panel.querySelector(".scheme-index-section--during");
@@ -2620,16 +2625,7 @@
           <div class="scheme-index-rank-pane" data-rank-pane="speed">${renderRankingTable(data.rankings.speed, "speed", false)}</div>
           <div class="scheme-index-rank-pane" data-rank-pane="diff">${renderRankingTable(data.rankings.diff, currentMetric, true)}</div>
         </div>`;
-      rankEl.querySelectorAll(".scheme-index-rank-tab").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const tab = btn.getAttribute("data-rank-tab");
-          rankEl.querySelectorAll(".scheme-index-rank-tab").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          rankEl.querySelectorAll(".scheme-index-rank-pane").forEach((p) => {
-            p.classList.toggle("active", p.getAttribute("data-rank-pane") === tab);
-          });
-        });
-      });
+      bindSchemeIndexTabs(rankEl, "data-rank-tab", "data-rank-pane");
     }
   }
 
