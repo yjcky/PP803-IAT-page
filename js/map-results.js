@@ -76,6 +76,28 @@
     }
   };
 
+  function chartAxisStyle() {
+    const tick = { color: "#64748b", font: { size: 11 } };
+    const grid = { color: "rgba(148, 163, 184, 0.22)", drawBorder: false };
+    const title = { color: "#475569", font: { size: 12, weight: "500" } };
+    return { tick, grid, title };
+  }
+
+  function chartLegendStyle() {
+    return {
+      position: "top",
+      labels: {
+        boxWidth: 14,
+        boxHeight: 2,
+        padding: 16,
+        font: { size: 12 },
+        color: "#64748b",
+        usePointStyle: true,
+        pointStyle: "line"
+      }
+    };
+  }
+
   let simuNo = 1;
   let planMeta = null;
   let baseLinks = [];
@@ -1116,6 +1138,7 @@
     }
 
     destroyTimeSeriesChart();
+    const axis = chartAxisStyle();
     timeSeriesChart = new Chart(canvas, {
       type: "line",
       data: { labels, datasets },
@@ -1125,16 +1148,23 @@
         animation: { duration: 200 },
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } }
+          legend: chartLegendStyle()
         },
         scales: {
-          x: { title: { display: true, text: "时刻（15min）" } },
+          x: {
+            grid: axis.grid,
+            ticks: { ...axis.tick, maxRotation: 0, autoSkip: true, maxTicksLimit: 12 },
+            title: { display: true, text: "时刻（15min）", ...axis.title }
+          },
           yMain: {
             type: "linear",
             position: "left",
+            grid: axis.grid,
+            ticks: axis.tick,
             title: {
               display: true,
-              text: disturbanceMode ? `${metricLabel}扰动 Δ` : metricLabel
+              text: disturbanceMode ? `${metricLabel}扰动 Δ` : metricLabel,
+              ...axis.title
             }
           }
         },
@@ -1820,6 +1850,7 @@
     }
 
     destroyIncidentPropagationChart();
+    const axis = chartAxisStyle();
 
     incidentPropagationChart = new Chart(canvas, {
       type: "line",
@@ -1834,19 +1865,23 @@
             type: "linear",
             min: incidentWindowMin,
             max: incidentWindowMax,
+            grid: axis.grid,
+            ticks: { ...axis.tick, stepSize: 30 },
             title: {
               display: true,
-              text: "相对事故发生时刻（分钟）"
-            },
-            ticks: { stepSize: 30 }
+              text: "相对事故发生时刻（分钟）",
+              ...axis.title
+            }
           },
           y: {
-            title: { display: true, text: "速度 (km/h)" },
+            grid: axis.grid,
+            ticks: axis.tick,
+            title: { display: true, text: "速度 (km/h)", ...axis.title },
             beginAtZero: false
           }
         },
         plugins: {
-          legend: { position: "top", labels: { boxWidth: 12 } },
+          legend: chartLegendStyle(),
           tooltip: {
             callbacks: {
               title(items) {
@@ -2548,12 +2583,13 @@
       return `<p class="scheme-index-empty">暂无排名</p>`;
     }
     const body = rows
-      .map(
-        (r, i) =>
-          `<tr><td>${i + 1}</td><td class="scheme-index-rank-name">${escapeHtml(r.name)}</td><td>${formatRankingValue(metric, r.value, isDiff)}</td></tr>`
-      )
+      .map((r, i) => {
+        const rank = i + 1;
+        const rankCls = rank <= 3 ? ` scheme-index-rank-num--${rank}` : "";
+        return `<tr><td><span class="scheme-index-rank-num${rankCls}">${rank}</span></td><td class="scheme-index-rank-name">${escapeHtml(r.name)}</td><td>${formatRankingValue(metric, r.value, isDiff)}</td></tr>`;
+      })
       .join("");
-    return `<table class="scheme-index-rank-table"><thead><tr><th>序号</th><th>道路</th><th>数值</th></tr></thead><tbody>${body}</tbody></table>`;
+    return `<table class="scheme-index-rank-table"><thead><tr><th>#</th><th>道路</th><th>数值</th></tr></thead><tbody>${body}</tbody></table>`;
   }
 
   function renderSchemeIndexPanel(options) {
@@ -2601,11 +2637,11 @@
     if (duringEl) {
       duringEl.innerHTML = `<h3 class="scheme-index-section__title">事故中运行水平</h3>
         <div class="scheme-index-during-cards">
-          <div class="scheme-index-level-card">
+          <div class="scheme-index-level-card scheme-index-level-card--speed">
             <span class="scheme-index-level-card__label">平均速度</span>
             <span class="scheme-index-level-card__value">${formatSchemeLevel("speed", data.duringLevel.avgSpeed)}</span>
           </div>
-          <div class="scheme-index-level-card">
+          <div class="scheme-index-level-card scheme-index-level-card--delay">
             <span class="scheme-index-level-card__label">平均延误</span>
             <span class="scheme-index-level-card__value">${formatSchemeLevel("delay", data.duringLevel.avgDelay)}</span>
           </div>
